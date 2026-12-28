@@ -31,29 +31,24 @@ const SWINGS = [
 
 // Property editor for a placed window/door opening. For doors, the type
 // (single / double / garage) and the width & height (inches) are chosen here;
-// width drives the on-canvas symbol size, height is stored for takeoff.
+// width drives the on-canvas symbol size and the DXF; height is labeled in the DXF.
 export default function OpeningEditDialog({ open, opening, onClose, onSave, onDelete, count = 1 }) {
   const [widthIn, setWidthIn] = useState('');
   const [heightIn, setHeightIn] = useState('');
   const [doorType, setDoorType] = useState('single');
   const [swing, setSwing] = useState('bottom-right');
-  const [uFactor, setUFactor] = useState('');
-  const [shgc, setShgc] = useState('');
 
   useEffect(() => {
     if (opening) {
-      // Windows are edited in feet; doors in inches. Storage stays in inches
-      // (the heat-load engine and on-canvas symbol both divide by 12), so a
-      // window's stored inch value is converted to feet for display and back
-      // to inches on save.
+      // Windows are edited in feet; doors in inches. Storage stays in inches,
+      // so a window's stored inch value is converted to feet for display and
+      // back to inches on save.
       const isWin = opening.type === 'window';
       const toDisplay = (v) => v != null ? (isWin ? String(+(v / 12).toFixed(2)) : String(v)) : '';
       setWidthIn(toDisplay(opening.width));
       setHeightIn(toDisplay(opening.height));
       setDoorType(opening.doorType || 'single');
       setSwing(opening.swing || 'bottom-right');
-      setUFactor(opening.uFactor != null ? String(opening.uFactor) : (opening.isNew ? '0.31' : ''));
-      setShgc(opening.shgc != null ? String(opening.shgc) : (opening.isNew ? '0.32' : ''));
     }
   }, [opening?.id]);
 
@@ -65,32 +60,22 @@ export default function OpeningEditDialog({ open, opening, onClose, onSave, onDe
   // fields match the chosen door without forcing a manual edit.
   const pickDoorType = (t) => {
     setDoorType(t);
-    // Glass doors take window values until set.
-    if (t === 'sliding') { if (!shgc) setShgc('0.32'); if (uFactor === '' || uFactor === '0.39') setUFactor('0.31'); }
     const d = DOOR_DEFAULTS[t];
     // A door measured off the plan keeps its measured width.
     if (d) { if (!opening.measured) setWidthIn(String(d.width)); setHeightIn(String(d.height)); }
   };
 
-  // Save the size, U-value and SHGC.
+  // Save the size (and a door's type and swing).
   const handleSave = () => {
     // Windows are entered in feet → convert to inches for storage; doors are
-    // already in inches. Storage stays in inches for the heat-load engine.
+    // already in inches.
     const scale = isDoor ? 1 : 12;
     const w = Number.parseFloat(widthIn) * scale;
     const h = Number.parseFloat(heightIn) * scale;
-    const uf = Number.parseFloat(uFactor);
-    const sh = Number.parseFloat(shgc);
     onSave(opening.id, {
       width: Number.isNaN(Number(w)) ? 0 : w,
       height: Number.isNaN(Number(h)) ? 0 : h,
-      ...(isDoor ? {
-        doorType, swing,
-        uFactor: Number.isNaN(Number(uf)) ? (doorType === 'sliding' ? 0.31 : 0.39) : uf,
-        // A sliding glass door is glazing: it carries an SHGC.
-        ...(doorType === 'sliding' ? { shgc: Number.isNaN(Number(sh)) ? 0.32 : sh } : {}),
-      } : {}),
-      ...(!isDoor ? { uFactor: Number.isNaN(Number(uf)) ? 0.31 : uf, shgc: Number.isNaN(Number(sh)) ? 0.32 : sh } : {}),
+      ...(isDoor ? { doorType, swing } : {}),
     });
   };
 
@@ -155,16 +140,6 @@ export default function OpeningEditDialog({ open, opening, onClose, onSave, onDe
             <Label>Height ({isDoor ? 'inches' : 'ft'})</Label>
             <Input type="number" min="0.1" step={isDoor ? '1' : '0.25'} value={heightIn} onChange={(e) => setHeightIn(e.target.value)} />
           </div>
-          <div className="space-y-1">
-            <Label>U-value{isDoor ? (doorType === 'sliding' ? ' (glass door, counted as glazing)' : ' (door)') : ''}</Label>
-            <Input type="number" step="0.01" min="0" value={uFactor} onChange={(e) => setUFactor(e.target.value)} />
-          </div>
-          {(!isDoor || doorType === 'sliding') && (
-            <div className="space-y-1">
-              <Label>SHGC{isDoor ? ' (glass)' : ''}</Label>
-              <Input type="number" step="0.01" min="0" value={shgc} onChange={(e) => setShgc(e.target.value)} />
-            </div>
-          )}
         </div>
         <DialogFooter className="gap-2 sm:gap-2">
           {!opening.isNew && <Button variant="destructive" onClick={() => onDelete(opening.id)}>Delete</Button>}

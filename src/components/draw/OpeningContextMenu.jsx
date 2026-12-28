@@ -58,40 +58,6 @@ function Option({ label, active, onClick }) {
   );
 }
 
-// Inline numeric editor for the door's U-value. Commits on Enter or blur so the
-// flyout closing on mouse-leave still captures a typed value.
-function UValueInput({ defaultValue, onCommit }) {
-  const [val, setVal] = useState(String(defaultValue ?? ''));
-  const inputRef = useRef(null);
-  // This field only mounts once the user opens the flyout, so focusing it here
-  // follows their action instead of an autoFocus attribute on a rendered input.
-  useEffect(() => { inputRef.current?.focus(); }, []);
-  // Apply the typed size if it is a positive number.
-  const commit = () => {
-    const n = Number.parseFloat(val);
-    if (!Number.isNaN(Number(n)) && n > 0) onCommit(n);
-  };
-  return (
-    <div className="px-3 py-2">
-      <div className="mb-1 text-xs text-muted-foreground">Door U-Value</div>
-      <input
-        ref={inputRef}
-        type="number"
-        step="0.01"
-        min="0"
-        value={val}
-        onClick={(e) => e.stopPropagation()}
-        onChange={(e) => setVal(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') commit();
-          if (e.key === 'Escape') e.target.blur();
-        }}
-        onBlur={commit}
-        className="w-24 rounded border bg-background px-2 py-1 text-sm outline-none focus:border-accent"
-      />
-    </div>
-  );
-}
 
 /**
  * Right-click context menu for a placed door. "Swing Direction" and "Door
@@ -99,7 +65,7 @@ function UValueInput({ defaultValue, onCommit }) {
  * is checkmarked. Also offers Edit Size and Delete. Closes on outside
  * pointer-down or Escape.
  */
-export default function OpeningContextMenu({ x, y, opening, onSetSwing, onSetDoorType, onSetUValue, onEditSize, onDelete, onClose }) {
+export default function OpeningContextMenu({ x, y, opening, onSetSwing, onSetDoorType, onEditSize, onDelete, onClose }) {
   const ref = useRef(null);
 
   useEffect(() => {
@@ -139,9 +105,6 @@ export default function OpeningContextMenu({ x, y, opening, onSetSwing, onSetDoo
             {DOOR_TYPES.map((d) => (
               <Option key={d.id} label={d.label} active={(opening?.doorType || 'single') === d.id} onClick={() => onSetDoorType(d.id)} />
             ))}
-          </SubmenuRow>
-          <SubmenuRow label={`U-Value (${opening?.uFactor != null ? opening.uFactor : 0.39})`}>
-            <UValueInput defaultValue={opening?.uFactor != null ? opening.uFactor : 0.39} onCommit={onSetUValue} />
           </SubmenuRow>
         </>
       )}

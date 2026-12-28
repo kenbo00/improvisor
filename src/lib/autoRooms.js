@@ -531,8 +531,8 @@ export function detectRooms({ gray, inside, excluded, w, h, k, stepFt, box = nul
     // return beside a door, or the wall it meets at a corner.
     doorPx = closeDoorways(ink, w, h, Math.max(4, Math.round(WALL_RUN_FT * pxPerFt)), Math.round(WALL_DOOR_GAP_FT * pxPerFt), Math.max(2, Math.round(0.2 * pxPerFt)));
     // Open walls: two wall stubs in line across a wider opening (a kitchen
-    // open to its dining room) split the rooms on that line, as Manual J
-    // counts them; Combine joins them where they're one room.
+    // open to its dining room) split the rooms on that line, as load
+    // programs count them; Combine joins them where they're one room.
     closeDoorways(ink, w, h, Math.round(OPEN_WALL_STUB_FT * pxPerFt), Math.round(OPEN_WALL_GAP_FT * pxPerFt));
   } else {
     doorPx = closeDoorways(ink, w, h, Math.max(4, Math.round(STRAIGHT_FT * pxPerFt)), Math.round(DOOR_GAP_FT * pxPerFt), undefined, thinWalls ? Math.round(1.5 * pxPerFt) : 0);

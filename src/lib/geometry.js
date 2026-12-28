@@ -1,5 +1,5 @@
 // Plan geometry used by the drawing: room areas, unconditioned rooms,
-// open-to-below areas. (Taken from Solacium Pro, without any load math.)
+// open-to-below areas.
 import { getOutlinePoints } from '@/components/draw/unionOutline';
 
 export const isUnconditioned = (r) => !!(r && (r.unconditioned || r.floorUnconditioned));

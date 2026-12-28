@@ -22,7 +22,7 @@ const NOT_A_DRAWING = 'This file is not a Improvisor drawing (.ccdraw).';
 const GEOMETRY_ERROR = 'This drawing contains geometry outside the supported limits and cannot be opened.';
 
 // Limits for geometry read from a file, far above any real drawing, so a
-// damaged or hostile file can't stall the load calculations.
+// damaged or hostile file can't stall the drawing.
 const MAX_ITEMS = 5000;
 const MAX_POINTS = 2000;
 const MAX_COORD = 5000;

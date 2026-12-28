@@ -83,8 +83,6 @@ export default function DrawToolbar({
   // The pinned Floor Manager, shown or hidden from View.
   floorPanel = true, setFloorPanel,
   activeOpening, setActiveOpening,
-  designLocation, setDesignLocation,
-  buildingOrientation, setBuildingOrientation,
   dragSize,
   category = 'draw', setCategory = () => {},
   gridSettings = null,
@@ -209,50 +207,7 @@ export default function DrawToolbar({
           </React.Fragment>
         ));
       case 'drawing':
-      case 'ducts':
         return g.cats.map((cid) => catButton(TOOL_CATEGORIES.find((c) => c.id === cid)));
-      case 'building':
-        return (
-          <>
-            {g.cats.map((cid) => catButton(TOOL_CATEGORIES.find((c) => c.id === cid)))}
-            {setShowLayers && <button
-              onClick={() => setShowLayers?.(!showLayers)}
-              aria-pressed={!!showLayers}
-              title="Floors: add, rename, show or hide floors"
-              className={`flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
-                showLayers ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              <Layers className="h-4 w-4" />
-              {!compact && <span>Floors</span>}
-            </button>}
-
-          </>
-        );
-      case 'zones':
-        // Zones first, then the air handler and its ducts.
-        return (
-          <>
-            <button
-              onClick={fileActions?.onZonesDialog}
-              disabled={!fileActions?.onZonesDialog}
-              title="Zones: group the rooms each thermostat controls"
-              className="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
-            >
-              <Boxes className="h-4 w-4" />
-              {!compact && <span>Zones</span>}
-            </button>
-            <button
-              onClick={fileActions?.onAhDucts}
-              disabled={!fileActions?.onAhDucts}
-              title="Air handler & ducts: static pressure, friction rate, the zones it serves, and each room's ducts"
-              className="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
-            >
-              <AirVent className="h-4 w-4" />
-              {!compact && <span className="whitespace-nowrap">AH & Ducts</span>}
-            </button>
-          </>
-        );
       case 'edit':
         return (
           <>
@@ -291,8 +246,7 @@ export default function DrawToolbar({
             {gridSettings && (
               <>
                 <div className="w-px h-5 bg-border mx-0.5" aria-hidden />
-                <SettingsMenu {...gridSettings} designLocation={designLocation} setDesignLocation={setDesignLocation}
-                  buildingOrientation={buildingOrientation} setBuildingOrientation={setBuildingOrientation} compact={compact} />
+                <SettingsMenu {...gridSettings} compact={compact} />
               </>
             )}
           </>
@@ -461,7 +415,7 @@ export default function DrawToolbar({
 
       {/* Large live dimension readout while dragging to create a room. Rendered
           outside the toolbar's overflow-x-auto container (as a sibling of it) so
-          the scroll box can't clip it; it floats on top below the weather button. */}
+          the scroll box can't clip it; it floats on top below the toolbar. */}
       {hasDrag && (
         isLength ? (
           <div
@@ -502,7 +456,7 @@ export default function DrawToolbar({
           <AlertDialogHeader>
             <AlertDialogTitle>Clear the canvas?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes every room, window, door and dimension on all floors. Your floors, plan images, weather location and project details stay. Undo (Ctrl+Z) brings the drawing back.
+              This removes every room, window, door and dimension on all floors. Your floors, plan images and project details stay. Undo (Ctrl+Z) brings the drawing back.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

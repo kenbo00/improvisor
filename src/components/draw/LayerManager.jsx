@@ -20,8 +20,8 @@ const Box = ({ checked, onChange }) => (
   </button>
 );
 
-// Conditioned checkbox: ticked = inside the conditioned space (loads
-// worked out); unticked = unconditioned (no load, no fill on the canvas).
+// Conditioned checkbox: ticked = inside the conditioned space; unticked =
+// unconditioned (no fill on the canvas).
 const CondBox = ({ checked, disabled, onChange, title }) => (
   <button
     onClick={(e) => { e.stopPropagation(); if (!disabled) onChange?.(); }}
@@ -66,19 +66,8 @@ export default function LayerManager({
   onToggleFloorVisible, onToggleFloorExpanded, onToggleFloorNotations,
   onToggleRoomVisible, onToggleFloorLocked, onToggleRoomConditioned, onToggleFloorConditioned, onSelectRoom, onRenameRoom, onClose,
   onReorderFloors, onSetFloorColor,
-  designLocation, wallFrames, floorFrames, ceilingFrames, openings = [], uValues = [], wallConstants = [],
-  cellWidthFt = 1, cellHeightFt = 1, buildingOrientation, blowerCfm = null, hvac = null,
   // Pinned in the page's right column (always open, not moved or resized).
   docked = false,
-  // Air handlers and zones (lib/zones): the list at the top, and each room's
-  // tag. onAssignRoom(roomId, { systemId, zoneId }); onNewZone(systemId,
-  // roomId) makes a zone and puts the room in it.
-  onAddAirHandler, onOpenAhSettings, onPickRooms, onAssignRoom, onNewZone,
-  // Manual D designs ({ bySystem }): each room's ducts are edited in its
-  // load card. onOpenDuctDesign: the Duct Design window (for rooms on no
-  // air handler, whose friction rate is set there).
-  ductDesign = null, onDuctDesign, onOpenDuctDesign,
-  onOpenZones,
   // Changes with each new project or opened file.
   resetKey = 0,
 }) {
@@ -385,8 +374,8 @@ export default function LayerManager({
                     )}
                   </span>
                 )}
-                {/* Stacking order: the list runs bottom floor first; loads and
-                    the upper-floor guide go by it. */}
+                {/* Stacking order: the list runs bottom floor first; the
+                    upper-floor guide goes by it. */}
                 {!docked && editing !== f.id && floors.length > 1 && (
                   <span
                     className="shrink-0 rounded bg-muted px-1 font-sans text-[10px] text-muted-foreground"
@@ -463,7 +452,7 @@ export default function LayerManager({
                           <span className={`flex-1 min-w-0 truncate ${(f.unconditioned || r.unconditioned) ? 'italic text-muted-foreground' : ''}`} title={docked ? r.label : undefined}>
                             {r.label}
                           </span>
-                          {/* Its air handler (and zone): click to move it. */}
+                          {/* Rename the room. */}
                           <button
                             onClick={(e) => {
                               e.stopPropagation();

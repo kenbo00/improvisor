@@ -20,17 +20,15 @@ import { Button } from '@/components/ui/button';
  * here, and each dialog opens only after the menu has closed.
  */
 export default function SettingsMenu({
-  designLocation, setDesignLocation,
   gridCols, setGridCols, gridRows, setGridRows,
   snapToGrid, setSnapToGrid,
   cellWidthFt, setCellWidthFt, cellHeightFt, setCellHeightFt,
   snapWidthFt, setSnapWidthFt, snapHeightFt, setSnapHeightFt,
   applyGridSize,
-  buildingOrientation, setBuildingOrientation,
   compact = false, // icon only (the toolbar is short of room)
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [dialog, setDialog] = useState(null); // 'weather' | 'orientation' | 'grid' | 'canvas'
+  const [dialog, setDialog] = useState(null); // 'grid' | 'canvas'
   // Movement speed (wheel zoom and Ctrl/Space+drag panning), kept per browser.
   const [speed, setSpeed] = useState(getMoveSpeed);
   // Grid opacity (percent), kept per browser.

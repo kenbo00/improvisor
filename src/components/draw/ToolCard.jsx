@@ -22,8 +22,8 @@ function AngleIcon(props) {
 }
 
 // The tool card: shows the tools of the category picked in the top bar, as a
-// grid of icon tiles. It sits where the Tasks list used to be, above the Load
-// Manager, and stays until another category is picked.
+// row of icon tiles under the toolbar, and stays until another category is
+// picked.
 
 export const TOOL_CATEGORIES = [
   { id: 'plan', label: 'Import', icon: FileImage },
@@ -110,10 +110,6 @@ const HELP = {
     ['Angle', 'Click a line (a wall, a dimension or a traced boundary), then the line it meets. Move into the corner you want measured; the arc follows the pointer and shows the angle. Click to place it. Select it to delete it. Esc starts over.'],
     ['Dimensions → Room', 'Turns a closed loop of free dimensions into a room and removes those dimensions. To pick which ones, drag a box around them with Select (in an empty area); otherwise the loop on this floor is used.'],
   ],
-  insulation: [
-    ['Picking', 'Choose wall, floor and ceiling insulation and the space below the floor.'],
-    ['Where it applies', 'With no room selected, a pick applies to every room on the floor. Click a room (Ctrl+click for several) to set just those.'],
-  ],
 };
 
 // The (i) button in a card's title and the help dialog it opens.
@@ -169,19 +165,16 @@ const Hint = ({ children }) => {
 };
 
 // The tool card under the toolbar: the tools of the category picked in the
-// toolbar (plan, boundary, draw, edit, measure, insulation, settings).
+// toolbar (plan, boundary, draw, edit, measure).
 export default function ToolCard(p) {
   const {
     category, mode, setMode, activeOpening, setActiveOpening,
     hasRooms,
     canCombine, onCombine, canSubtract, onSubtract, selectedRoomCount,
     canConvertBoundary, onConvertBoundaryToRoom,
-    onDuctDesign,
-    insulationValues, onSetInsulation, insulationDisabled,
     underlayProps,
     drawTarget = 'room', setDrawTarget, hasBoundary, leftoverCount = 0, leftoverSqFt = 0, leftoverSelected,
     onLeftoverToRooms, onRemoveBoundary, hasUnderlay = false, autoBusy = false,
-    roomSize = { w: '', h: '' }, setRoomSize, roomSizeValid = false,
   } = p;
   // Room tools and boundary tools share the two drawing modes; drawTarget
   // says which one the next shape becomes.
@@ -199,8 +192,6 @@ export default function ToolCard(p) {
 
 
   let body = null;
-  // (The weather station is chosen in the New project form, File ▸ Project
-  // details or Settings; a drawing without one asks for it on opening.)
   switch (cat.id) {
     case 'plan':
       body = <UnderlayPanel {...underlayProps} mode={mode} setMode={setMode} row={p.layout === 'row'} />;

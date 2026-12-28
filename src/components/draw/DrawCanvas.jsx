@@ -65,54 +65,8 @@ const DIM_ARROW_LEN = 42;
 const DIM_ARROW_HALF = 15;
 const DIM_COLOR = '#1e293b';
 
-// A room's duct tag on the plan (supply runs and sizes, its return): a small
-// boxed note that can be dragged anywhere. x, y: where it sits, in SVG units.
-function DuctTag({ x, y, lines, fontSize, onDragTo, toPoint, cell }) {
-  const [drag, setDrag] = useState(null);
-  const w = Math.max(...lines.map((l) => l.text.length), 1) * fontSize * 0.58 + fontSize * 0.9;
-  const h = lines.length * fontSize * 1.25 + fontSize * 0.5;
-  const px = x + (drag ? drag.dx : 0), py = y + (drag ? drag.dy : 0);
-  return (
-    <g
-      transform={`translate(${px} ${py})`}
-      style={{ cursor: onDragTo ? 'move' : 'default' }}
-      pointerEvents={onDragTo ? 'all' : 'none'}
-      onPointerDown={(e) => {
-        if (!onDragTo || e.button !== 0) return;
-        e.stopPropagation();
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        const p = toPoint(e);
-        setDrag({ sx: p.col, sy: p.row, dx: 0, dy: 0 });
-      }}
-      onPointerMove={(e) => {
-        if (!drag) return;
-        const p = toPoint(e);
-        setDrag((d) => (d ? { ...d, dx: (p.col - d.sx) * cell, dy: (p.row - d.sy) * cell } : d));
-      }}
-      onPointerUp={(e) => {
-        if (!drag) return;
-        e.stopPropagation();
-        const moved = Math.hypot(drag.dx, drag.dy) > 2;
-        setDrag(null);
-        if (moved) onDragTo(drag.dx / cell, drag.dy / cell);
-      }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <rect x={-w / 2} y={0} width={w} height={h} rx={fontSize * 0.3} fill="white" fillOpacity={0.92} stroke="#0f766e" strokeWidth={1} />
-      {lines.map((l, i) => (
-        <text key={i} x={0} y={fontSize * 0.25 + (i + 0.5) * fontSize * 1.25} textAnchor="middle" dominantBaseline="central"
-          fontSize={fontSize} fontWeight={600} fill={l.color || '#0f766e'}>{l.text}</text>
-      ))}
-    </g>
-  );
-}
 
 export default function DrawCanvas({
-  // Rooms in a zone are tinted with the zone's color: { [roomId]: color }.
-  zoneColors = null,
-  // Picking rooms for an air handler: a click on a room is the pick (no
-  // select-on-press, no moving rooms).
-  pickRooms = false,
   rooms, mode, selectedRoomId, selectedRoomIds, onToggleRoom,
   onAddRoom, onSelectRoom, onSelectRooms,
   dimensions, selectedDimensionId, onAddDimension, onSelectDimension, selectedDimensionIds, onSelectDimensions,
@@ -142,12 +96,8 @@ export default function DrawCanvas({
   placeRoomSize = null, onRoomSizePlaced, drawTarget = null, canvasShift = null, boundaryStopFloorId = null, alignGuides = [], onDrawExtent,
   drawingBoundary = false, floorBoundaries = {}, leftoverByFloor = {},
   editBoundary = false, onEditBoundary, onBoundaryEditStart, onBoundaryEditEnd = null, onWallDragEnd = null, onRescaleBoundarySide = null,
-  roomInfo = {}, roomLoads = {},
+  roomInfo = {},
   selectedLeftover = null, onSelectLeftover,
-  // Duct tags on the plan: { [roomId]: { lines: [{ text, color }], dx, dy } }
-  // (dx/dy: cells from where it sits by default). onMoveDuctTag(roomId,
-  // { dx, dy }) when one is dragged.
-  ductTags = {}, onMoveDuctTag,
 }) {
   // Snap step in grid cells, kept fractional so a sub-cell snap resolution
   // (e.g. 6 in on a 12 in cell) lands on half-grid positions rather than
@@ -1084,7 +1034,6 @@ export default function DrawCanvas({
   const onRoomPointerDown = (room, e) => {
     if (mode !== 'select' && mode !== 'edit-points') return;
     e.stopPropagation();
-    if (pickRooms) return; // the click picks it
     if (mode === 'edit-points') {
       if (e.metaKey || e.ctrlKey) { onToggleRoom?.(room.id); return; }
       onSelectRoom(room.id);
@@ -1204,7 +1153,7 @@ export default function DrawCanvas({
   // Right-click on a room opens its properties with any tool on (the rooms
   // only catch it themselves with Select). Not mid-wall or while picking.
   const onPlanContextMenu = (e) => {
-    if (mode === 'select' || pickRooms || (mode === 'wall' && wallPts.length)) return;
+    if (mode === 'select' || (mode === 'wall' && wallPts.length)) return;
     const { col, row } = toGridFloat(e);
     const inside = (rm) => {
       if (Array.isArray(rm.polyPts) && rm.polyPts.length >= 3) return pointInPoly(col, row, rm.polyPts);
@@ -2367,12 +2316,9 @@ export default function DrawCanvas({
         // An open-to-below area and an unconditioned room are solid white,
         // whatever their shape (the outline still shows the selection).
         const white = room.openToBelow || uncond;
-        // A room in a zone takes the zone's color, a little stronger than
-        // the floor tint, so the zone reads at a glance.
-        const zc = !white && zoneColors ? zoneColors[room.id] : null;
-        const fillColor = white ? '#ffffff' : (zc || baseFill);
-        const fillOpacity = white ? 1 : zc ? (selected ? 0.4 : 0.25) : (selected ? 0.3 : 0.1);
-        const strokeColor = selected ? 'hsl(var(--accent))' : (zc || fc || 'hsl(var(--secondary))');
+        const fillColor = white ? '#ffffff' : baseFill;
+        const fillOpacity = white ? 1 : (selected ? 0.3 : 0.1);
+        const strokeColor = selected ? 'hsl(var(--accent))' : (fc || 'hsl(var(--secondary))');
         const strokeW = selected ? 3 : 2;
         const hasParts = Array.isArray(room.parts) && room.parts.length > 1;
         const hasPoly = Array.isArray(room.polyPts) && room.polyPts.length >= 3;
@@ -2402,10 +2348,8 @@ export default function DrawCanvas({
             onContextMenu={mode === 'select' ? (e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (pickRooms) return;
               // Preserve the active multi-selection (primary or Ctrl-added) when
-              // right-clicking one of its rooms so insulation edits can apply to
-              // the whole group.
+              // right-clicking one of its rooms.
               const allSel = new Set([selectedRoomId, ...(selectedRoomIds || [])].filter(Boolean));
               const inGroup = allSel.has(room.id) && allSel.size > 1;
               if (!inGroup) onSelectRoom(room.id);
@@ -2415,8 +2359,7 @@ export default function DrawCanvas({
               if (justDraggedRoom.current) { e.stopPropagation(); justDraggedRoom.current = false; return; }
               if (mode === 'select') {
                 e.stopPropagation();
-                if (pickRooms) onSelectRoom(room.id);
-                else if (e.metaKey || e.ctrlKey) onToggleRoom?.(room.id);
+                if (e.metaKey || e.ctrlKey) onToggleRoom?.(room.id);
                 else onSelectRoom(room.id);
               } else if (mode === 'edit-points') {
                 e.stopPropagation();
@@ -2525,18 +2468,14 @@ export default function DrawCanvas({
               />
             ) : (
               (() => {
-                // The name, and under it (View ▸ Room sq ft & BTUs) the area
-                // and the heating / cooling loads. Click it to rename.
+                // The name, and under it (View ▸ Room info) the area. Click it
+                // to rename.
                 const fmt = (n) => Math.round(n).toLocaleString('en-US');
-                const ld = roomLoads[room.id] || {};
                 // Each line can be turned off under View ▸ Room info.
                 const on = (k) => notesOn && roomInfo[k] !== false;
                 const details = [
                   ...(on('area') ? [`${fmt(roomFootprintAreaFt(room, cellWidthFt, cellHeightFt))} sq ft`] : []),
                   ...(uncond && notesOn ? ['Unconditioned'] : []),
-                  ...(on('heat') && ld.heat != null ? [`Heat ${fmt(ld.heat)} BTU`] : []),
-                  ...(on('cool') && ld.cool != null ? [`Cool ${fmt(ld.cool)} BTU`] : []),
-                  ...(on('cfm') && ld.cfm != null ? [`${fmt(ld.cfm)} CFM`] : []),
                 ];
                 const lines = details.length;
                 const LH = 1.3;
@@ -2561,28 +2500,18 @@ export default function DrawCanvas({
                     // on its body (a small room is mostly label); a plain
                     // click renames it.
                     data-room-id={room.id}
-                    onPointerDown={(e) => { if (!(e.ctrlKey || e.metaKey) && !pickRooms) e.stopPropagation(); }}
-                    onClick={(e) => { if (e.ctrlKey || e.metaKey || pickRooms) return; e.stopPropagation(); setEditingRoom({ id: room.id }); }}
+                    onPointerDown={(e) => { if (!(e.ctrlKey || e.metaKey)) e.stopPropagation(); }}
+                    onClick={(e) => { if (e.ctrlKey || e.metaKey) return; e.stopPropagation(); setEditingRoom({ id: room.id }); }}
                   >
                     <tspan x={labelCenter.x * CELL} fontSize={nameSize} fontWeight={700}>{room.label}</tspan>
                     {details.map((d, i) => (
                       <tspan key={i} x={labelCenter.x * CELL} dy={i === 0 ? nameSize * LH : detSize * LH} fontSize={detSize} fontWeight={500}
-                        fill={d.startsWith('Heat') ? '#c2410c' : d.startsWith('Cool') ? '#1d4ed8' : d.endsWith('CFM') ? '#047857' : 'hsl(var(--muted-foreground))'}>{d}</tspan>
+                        fill="hsl(var(--muted-foreground))">{d}</tspan>
                     ))}
                   </text>
                 );
               })()
             )}
-            {!room.openToBelow && notesOn && roomInfo.ducts !== false && ductTags[room.id]?.lines?.length > 0 && (() => {
-              const t = ductTags[room.id];
-              const fsz = Math.max(7, labelSize * 0.72);
-              const x0 = (labelCenter.x + (t.dx || 0)) * CELL;
-              const y0 = (labelCenter.y + (t.dy ?? Math.min(room.h * 0.28, 2.2))) * CELL;
-              return (
-                <DuctTag x={x0} y={y0} lines={t.lines} fontSize={fsz} cell={CELL} toPoint={toGridFloat}
-                  onDragTo={mode === 'select' && onMoveDuctTag && !pickRooms ? (ddx, ddy) => onMoveDuctTag(room.id, { dx: (t.dx || 0) + ddx, dy: (t.dy ?? Math.min(room.h * 0.28, 2.2)) + ddy }) : null} />
-              );
-            })()}
 
             {/* Middle of each straight wall: drag to stretch the room, moving
                 that whole wall in or out. Angled walls keep their angle badge

@@ -1,7 +1,7 @@
 /**
- * CC Draw: the floor-plan drawing page. Holds the drawing state (floors,
- * rooms, openings, dimensions, plan underlay), undo/redo, file open/save,
- * and runs the Manual J heat and cooling loads for every room.
+ * Improvisor: the floor-plan drawing page. Holds the drawing state (floors,
+ * rooms, openings, dimensions, plan underlay), undo/redo, file open/save
+ * and the DXF export.
  */
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import CanvasScroller from '@/components/draw/CanvasScroller';
@@ -22,13 +22,10 @@ import { getOutlinePoints } from '@/components/draw/unionOutline';
 import { subtractAll, cleanPolygon, polygonArea, roomPolygons, snapEdgesToWalls } from '@/lib/polygonOps';
 import SimpleModal from '@/components/draw/SimpleModal';
 
-// No weather data in this app.
-function defaultDesignLocation() { return null; }
 import ToolCard from '@/components/draw/ToolCard';
 import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
 import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText } from '@/lib/autoRooms';
-import { effectiveFrames, newFloorDefaults } from '@/lib/roomDefaults';
 import { pointInPoly } from '@/components/draw/roomGeometry';
 import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
@@ -46,9 +43,6 @@ let floorSeq = 1;
 
 
 
-// CC Draw: the floor-plan drawing page. Holds the whole drawing (floors, rooms,
-// openings, dimensions, plan underlays, construction settings) and works out
-// the room loads that the canvas, Floor Manager, Load Manager and report show.
 // A drawing's job details: name, customer and the job's address (street,
 // city, state, ZIP).
 const PROJECT_KEYS = ['name', 'customer', 'address', 'city', 'state', 'zip'];
@@ -172,12 +166,10 @@ export default function Takeoff() {
     { id: `floor-${floorSeq++}`, name: 'FIRST FLOOR', expanded: true, visible: true, notationsVisible: true, color: FLOOR_COLOR_PALETTE[0] },
   ]);
   const [activeFloorId, setActiveFloorId] = useState(() => `floor-1`);
-  // What room labels show under the name (View ▸ Room info): area, heating
-  // and cooling BTUs, CFM. The name always shows. Remembered on this
-  // computer; the old single on/off setting carries over.
+  // Whether room labels show the area under the name (View ▸ Room info). The
+  // name always shows. Remembered on this computer.
   const [roomInfo, setRoomInfo] = useState(() => {
-    // Takeoff: square feet only; no loads.
-    const all = { area: true, heat: false, cool: false, cfm: false, ducts: false };
+    const all = { area: true };
     try {
       const saved = JSON.parse(localStorage.getItem('plandxf.roomInfo') || 'null');
       if (saved && typeof saved === 'object') return { ...all, area: saved.area !== false };
@@ -207,7 +199,7 @@ export default function Takeoff() {
   const [openingContextMenu, setOpeningContextMenu] = useState(null);
   // Right-click "Room Properties" popup: { room, x, y } | null.
   // Clipboard for copy/paste of openings. Holds the full property set of the
-  // last copied opening so a paste preserves width, height, U-value, SHGC,
+  // last copied opening so a paste preserves width, height,
   // door type, swing, etc.
   const [openingClipboard, setOpeningClipboard] = useState(null);
   // Pasted windows/doors not on a wall yet (Ctrl+V puts the copy just outside
@@ -224,46 +216,8 @@ export default function Takeoff() {
   // Which clipboard the last Ctrl+C targeted ('room' | 'opening') so Ctrl+V
   // pastes the most recently copied thing.
   const [lastCopyKind, setLastCopyKind] = useState(null);
-  // Wall, ceiling and floor construction per room, keyed by room id. They
-  // feed the U-values of the heat-loss and cooling calcs.
-  const [wallFramesRaw, setWallFrames] = useState({});
-  const [ceilingFramesRaw, setCeilingFrames] = useState({});
-  const [floorFramesRaw, setFloorFrames] = useState({});
-  // What the loads use: each room's own settings over its floor's project
-  // defaults (lib/roomDefaults). The *Raw ones are what each room set itself
-  // (saved in the file).
-  const { wall: wallFrames, ceiling: ceilingFrames, floor: floorFrames } = useMemo(
-    () => effectiveFrames(rooms, floors, { wall: wallFramesRaw, ceiling: ceilingFramesRaw, floor: floorFramesRaw }),
-    [rooms, floors, wallFramesRaw, ceilingFramesRaw, floorFramesRaw],
-  );
-  // Design location (state + airport) used as the weather reference for load
-  // calculations. Set from the toolbar's Settings menu.
-  // Weather location (airport). Required before any geometry or plan can be
-  // added: the Draw and Plan cards stay locked until one is chosen, since it
-  // sets the design temperatures every load uses.
-  // The program starts on Boston Logan (Manual J Table 1A), so a drawing has
-  // design conditions even when the New Project form is cancelled.
-  const [designLocation, setDesignLocationRaw] = useState(() => defaultDesignLocation());
-  // Picking another weather station keeps the house's infiltration inputs
-  // (exposed sides, fireplaces) that live on designLocation.houseInfil.
-  const setDesignLocation = useCallback((next) => setDesignLocationRaw((prev) => {
-    const loc = typeof next === 'function' ? next(prev) : next;
-    if (!loc) return loc;
-    return loc.houseInfil || !prev?.houseInfil ? loc : { ...loc, houseInfil: prev.houseInfil };
-  }), []);
-  // Building orientation relative to true north (N/NE/E/SE/S/SW/W/NW), set from
-  // the canvas compass widget. Drives window solar-gain in the cooling calc.
-  const [buildingOrientation, setBuildingOrientation] = useState('N');
-  // The picked unit's rated airflow; blank = sized from the sensible cooling (20 °F supply-air difference).
-  const [blowerCfm, setBlowerCfm] = useState(null);
-  // The Manual D duct design (lib/manualD); null until one is made.
-  const [ductDesign, setDuctDesign] = useState(null);
-  // Air handlers and their zones (lib/zones); null = one air handler, one zone.
-  const [hvac, setHvac] = useState(null);
   // Counts new projects and opened files (panels reset their view on it).
   const [fileSeq, setFileSeq] = useState(0);
-  // Quick block load (lib/blockLoad): the whole house from a few numbers per floor.
-  const [blockLoad, setBlockLoad] = useState(null);
   // Live room-creation drag size (cells) reported by the canvas so the toolbar
   // can show a large W×H readout while drawing a new room.
   const [dragSize, setDragSize] = useState(null);
@@ -338,94 +292,6 @@ export default function Takeoff() {
     }));
   }, [rooms, dimensions, angleDimensions, floors, openings, floorBoundaries]);
 
-  // Insulation-toolbar wiring: the toolbar writes the same single field each
-  // heat-load U-value lookup keys on (wall cavity, floor insulation, ceiling
-  // attic insulation, ceiling partition insulation), so a value chosen there
-  // resolves to the identical U-value the per-room property menus produced.
-  // Targets: the selected room(s); with nothing selected, every room on the
-  // active floor, so whole-floor insulation can be set in one pick.
-  const selectedInsulationIds = useMemo(
-    () => Array.from(new Set([selectedRoomId, ...selectedRoomIds].filter(Boolean))),
-    [selectedRoomId, selectedRoomIds]
-  );
-  const insulationTargetIds = useMemo(
-    () => (selectedInsulationIds.length
-      ? selectedInsulationIds
-      : rooms.filter((r) => r.floorId === activeFloorId).map((r) => r.id)),
-    [selectedInsulationIds, rooms, activeFloorId]
-  );
-  const insulationScope = selectedInsulationIds.length
-    ? (selectedInsulationIds.length === 1 ? 'room' : 'rooms')
-    : 'floor';
-  const insRoomId = insulationTargetIds[0] || null;
-
-  const insulationValues = useMemo(() => {
-    if (!insRoomId) return { wall: 'None', floor: 'None', ceilingAttic: 'None', ceilingPartition: 'None' };
-    const wf = wallFrames[insRoomId] || {};
-    const ff = floorFrames[insRoomId] || {};
-    const cf = ceilingFrames[insRoomId] || {};
-    return {
-      wall: wf.cavity || 'None',
-      // A foundation wall (Manual J construction 15) and its depth below grade.
-      basementWall: wf.basementWall || '',
-      belowGrade: Number(wf.belowGradeFt) || 0,
-      // Exterior finish (Table 4A construction 12: s = siding or stucco, b = brick)
-      // and, for an unconditioned room used as a garage, whether its door stays closed.
-      wallFinish: wf.finish === 'b' ? 'b' : 's',
-      garageClosed: !!wf.garageClosed,
-      atticType: cf.atticType || '16B',
-      floor: ff.insulation || 'None',
-      ceilingAttic: cf.ceilingType === 'partition' ? 'None' : (cf.ceilingInsulation || 'None'),
-      ceilingVaulted: cf.ceilingType !== 'partition' && (!!cf.vaulted || cf.ceilingType === 'cathedral'),
-      roofColor: cf.roofColor || 'A',
-      vaultRise: Number(cf.vaultRise) || 0,
-      ceilingPartition: cf.ceilingType === 'partition' ? (cf.pInsulation || 'None') : 'None',
-      // Normalize legacy/invalid spaceBelowType (e.g. 'unconditioned_basement'
-      // from older saves) to the default 'over_unconditioned_space' so the
-      // toolbar always resolves to a real option instead of falling to 'None'.
-      spaceBelow: ['conditioned', 'over_unconditioned_space'].includes(ff.spaceBelowType)
-        ? ff.spaceBelowType
-        : 'over_unconditioned_space',
-      belowLeakage: ff.spaceBelowVented ? 'vented' : 'sealed',
-    };
-  }, [insRoomId, wallFrames, floorFrames, ceilingFrames]);
-  // Insulation toolbar: write the picked R-value to the wall, floor or ceiling
-  // settings of the selected rooms (or every room on the floor when none is).
-  const onSetInsulation = useCallback((kind, value) => {
-    if (!insulationTargetIds.length) return;
-    commit();
-    const ids = insulationTargetIds;
-    if (kind === 'wall') {
-      // A frame-wall R-value makes the wall an ordinary above-grade wall again.
-      setWallFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), cavity: value, basementWall: '' }; }); return n; });
-    } else if (kind === 'basementWall') {
-      // A foundation wall; 7 ft below grade until a depth is picked.
-      setWallFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { const o = n[id] || {}; n[id] = { ...o, basementWall: value, belowGradeFt: Number(o.belowGradeFt) > 0 ? o.belowGradeFt : 7 }; }); return n; });
-    } else if (kind === 'wallFinish') {
-      setWallFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), finish: value }; }); return n; });
-    } else if (kind === 'garageDoor') {
-      setWallFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), garageClosed: value === 'closed' }; }); return n; });
-    } else if (kind === 'atticType') {
-      setCeilingFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), atticType: value }; }); return n; });
-    } else if (kind === 'belowGrade') {
-      setWallFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), belowGradeFt: value }; }); return n; });
-    } else if (kind === 'floor') {
-      setFloorFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), insulation: value, spaceBelowType: n[id]?.spaceBelowType || floorFrames[id]?.spaceBelowType || 'over_unconditioned_space' }; }); return n; });
-    } else if (kind === 'belowLeakage') {
-      setFloorFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), spaceBelowVented: value === 'vented' }; }); return n; });
-    } else if (kind === 'spaceBelow') {
-      setFloorFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), spaceBelowType: value }; }); return n; });
-    } else if (kind === 'ceilingAttic') {
-      setCeilingFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), ceilingType: 'attic', ceilingInsulation: value, ...(n[id]?.ceilingType === 'cathedral' ? { vaulted: true } : {}) }; }); return n; });
-    } else if (kind === 'ceilingShape') {
-      // Flat or vaulted (Draw ▸ Ceiling). A vaulted ceiling keeps its insulation pick.
-      setCeilingFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { const o = n[id] || {}; n[id] = { ...o, ceilingType: o.ceilingType === 'partition' && value === 'flat' ? 'partition' : 'attic', vaulted: value === 'vaulted' }; }); return n; });
-    } else if (kind === 'roofColor' || kind === 'vaultRise') {
-      setCeilingFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), [kind]: value }; }); return n; });
-    } else if (kind === 'ceilingPartition') {
-      setCeilingFrames((prev) => { const n = { ...prev }; ids.forEach((id) => { n[id] = { ...(n[id] || {}), ceilingType: 'partition', pInsulation: value }; }); return n; });
-    }
-  }, [insulationTargetIds, commit, floorFrames]);
 
 
   // Persist the user's grid settings so they survive reloads and aren't reset
@@ -661,10 +527,10 @@ export default function Takeoff() {
         if (wi.kind === 'opening' || (wi.kind === 'door' && wi.interior)) {
           // An open wall, or a door, between this room and one already drawn:
           // on both rooms (it's the same opening seen from each side). A door
-          // there is inside the house (no load), swinging as the plan shows.
+          // there is inside the house, swinging as the plan shows.
           const props = wi.kind === 'opening'
-            ? { doorType: 'opening', height: 84, swing: 'bottom-right', uFactor: 0 }
-            : { doorType: wi.widthIn >= 60 ? 'double' : 'single', height: wi.heightIn || 80, swing: wi.swing || 'bottom-right', uFactor: 0.39, interior: true };
+            ? { doorType: 'opening', height: 84, swing: 'bottom-right' }
+            : { doorType: wi.widthIn >= 60 ? 'double' : 'single', height: wi.heightIn || 80, swing: wi.swing || 'bottom-right', interior: true };
           wins.push({ id: `op-${dimSeq++}`, type: 'door', roomId: id, wallIdx: best.wallIdx, t: best.t, width: wi.widthIn, ...props });
           for (const r of rooms) {
             if (r.floorId !== floorId || r.visible === false) continue;
@@ -691,12 +557,11 @@ export default function Takeoff() {
             id: `op-${dimSeq++}`, type: 'door', roomId: id, wallIdx: best.wallIdx, t: best.t,
             width: wi.widthIn, height: wi.heightIn || 80, swing: 'bottom-right',
             doorType: wi.sliding ? 'sliding' : wi.widthIn >= 60 ? 'double' : 'single',
-            ...(wi.sliding ? { uFactor: 0.31, shgc: 0.32 } : { uFactor: 0.39 }),
           });
         } else {
           wins.push({
             id: `op-${dimSeq++}`, type: 'window', roomId: id, wallIdx: best.wallIdx, t: best.t,
-            width: wi.widthIn, height: wi.heightIn || 48, uFactor: 0.31, shgc: 0.32,
+            width: wi.widthIn, height: wi.heightIn || 48,
           });
         }
       }
@@ -925,14 +790,6 @@ export default function Takeoff() {
     // The drawing tool stays on, for the next room, until another is chosen.
   };
 
-  // The rooms as the load calculation sees them: a room on a floor marked
-  // unconditioned in the Floor Manager is unconditioned too.
-  // Each room also learns the wall insulation of the room drawn under it on
-  // the floor below (the basement or crawl space a floor over unconditioned
-  // space loses heat into: Manual J Table 4A construction 19).
-
-  // No loads in this app: rooms carry no heating, cooling or CFM.
-  const roomLoads = useMemo(() => ({}), []);
   // Any room drawn (on any floor).
   const hasRooms = rooms.some((r) => !r.openToBelow);
 
@@ -1012,7 +869,7 @@ export default function Takeoff() {
     if (!noCommit) commit();
     const id = `op-${dimSeq++}`;
     // When pasting (clipboard type matches), inherit the copied opening's
-    // properties so width, height, U-value, SHGC, door type, and swing carry
+    // properties so width, height, door type and swing carry
     // over. Otherwise fall back to the defaults.
     const src = props || (openingClipboard && openingClipboard.type === type ? openingClipboard : null);
     const opening = {
@@ -1022,12 +879,10 @@ export default function Takeoff() {
       ...(type === 'door' ? {
         swing: src ? src.swing : 'bottom-right',
         doorType: src ? src.doorType : 'single',
-        uFactor: src ? src.uFactor : 0.39,
       } : {}),
-      ...(type === 'window' ? { uFactor: src ? src.uFactor : 0.31, shgc: src ? src.shgc : 0.32 } : {}),
     };
-    // A door on a wall between two rooms goes on both, as an inside door (no
-    // load); the two copies move, change and delete together.
+    // A door on a wall between two rooms goes on both, as an inside door;
+    // the two copies move, change and delete together.
     const twins = [];
     if (type === 'door') {
       const wp = roomWallPts(room) || [];
@@ -1062,7 +917,7 @@ export default function Takeoff() {
     setSelectedOpeningId(id);
     setSelectedOpeningIds([]);
     // Windows and doors both open the size editor on placement so the builder
-    // can confirm dimensions/U-value/SHGC right after dropping the unit.
+    // can confirm its size right after dropping the unit.
     // A pasted one (Ctrl+V) goes straight down with the copied settings.
     if (!src || width > 0) openEditDialog(width > 0 ? { ...opening, measured: true } : opening, true);
     // The window or door tool stays on after each placement, for the next
@@ -1141,10 +996,10 @@ export default function Takeoff() {
     addOpening({ ...spot, type: lo.type, props: lo });
   };
 
-  // Save the window/door dialog: size, type, swing and U-value/SHGC, applied to
+  // Save the window/door dialog: size, type and swing, applied to
   // every opening selected with it (and their twins).
-  const saveOpening = (id, { width, height, doorType, swing, uFactor, shgc }) => {
-    const all = { width, height, ...(doorType ? { doorType } : {}), ...(swing ? { swing } : {}), ...(uFactor != null ? { uFactor } : {}), ...(shgc != null ? { shgc } : {}) };
+  const saveOpening = (id, { width, height, doorType, swing }) => {
+    const all = { width, height, ...(doorType ? { doorType } : {}), ...(swing ? { swing } : {}) };
     const group = (openingEdit?.id === id && openingEdit.groupIds?.length > 1) ? openingEdit.groupIds : [id];
     if (group.length > 1) {
       // Several selected: copy only what was changed in the dialog, so a new
@@ -1205,7 +1060,7 @@ export default function Takeoff() {
     }
     const x = Math.max(120, Math.min(cx, window.innerWidth - 120));
     const y = Math.max(80, Math.min(cy, window.innerHeight - 80));
-    // Takeoff: no room properties (heights, loads); rename by double-clicking the name.
+    // No room properties dialog here; rename by double-clicking the name.
     void room; void x; void y;
   };
 
@@ -1239,13 +1094,6 @@ export default function Takeoff() {
     setOpeningContextMenu(null);
   };
 
-  // Change a door's U-value from the right-click menu.
-  const setOpeningUValue = (id, uFactor) => {
-    commit();
-    const ids = new Set(openingGroup(openings.find((o) => o.id === id)));
-    setOpenings((prev) => prev.map((o) => (ids.has(o.id) ? { ...o, uFactor } : o)));
-    setOpeningContextMenu(null);
-  };
 
   // Delete a window/door with its group and twins (undoable).
   const deleteOpening = (id) => {
@@ -2268,8 +2116,7 @@ export default function Takeoff() {
     const maxCol = Math.max(...parts.map((p) => p.col + p.w));
     const maxRow = Math.max(...parts.map((p) => p.row + p.h));
     commit();
-    // The merged room keeps the first room's settings (height, temperatures,
-    // infiltration, internal gains) and its wall, ceiling and floor insulation.
+    // The merged room keeps the first room's name and settings.
     const first = selected[0];
     const newRoom = {
       ...first,
@@ -2283,8 +2130,6 @@ export default function Takeoff() {
       floorId: selected[0].floorId ?? activeFloorId,
     };
     setRooms((prev) => [...prev.filter((r) => !ids.includes(r.id)), newRoom]);
-    const copyFrame = (setter) => setter((prev) => (prev[first.id] ? { ...prev, [newRoom.id]: prev[first.id] } : prev));
-    copyFrame(setWallFrames); copyFrame(setCeilingFrames); copyFrame(setFloorFrames);
     setSelectedRoomId(newRoom.id);
     setSelectedRoomIds([]);
   };
@@ -2329,10 +2174,6 @@ export default function Takeoff() {
     // the cut-out room's where that room now has the wall).
     const oldPts = roomWallPts(base);
     if (oldPts) setOpenings((prev) => reanchorOpenings(prev, [{ roomId: baseId, oldPts }], nextRooms));
-    if (extras.length) {
-      const copy = (setter) => setter((prev) => (prev[baseId] ? { ...prev, ...Object.fromEntries(extras.map((x) => [x.id, prev[baseId]])) } : prev));
-      copy(setWallFrames); copy(setCeilingFrames); copy(setFloorFrames);
-    }
     setSelectedRoomId(baseId);
     setSelectedRoomIds([]);
   };
@@ -2793,9 +2634,8 @@ export default function Takeoff() {
     });
   }, [rooms, dimensions, angleDimensions, floors, openings, floorBoundaries]);
 
-  // Clear the canvas: everything drawn goes (rooms, openings, units,
-  // dimensions) on every floor. Floors and their plan images, the weather
-  // location, project details and grid stay. Undo brings the drawing back.
+  // Clear the canvas: everything drawn goes (rooms, openings, dimensions) on
+  // every floor. Floors and their plan images, project details and grid stay. Undo brings the drawing back.
   const clearAll = () => {
     commit();
     setRooms([]);
@@ -2848,16 +2688,6 @@ export default function Takeoff() {
       setMode(hasPlan ? 'draw' : 'select');
     }
   };
-  // Same when the weather location is picked while the Boundary card waits for it.
-  const hadLocation = useRef(!!designLocation);
-  useEffect(() => {
-    if (designLocation && !hadLocation.current && toolCategory === 'boundary' && mode === 'select') {
-      setActiveOpening(null);
-      setDrawTarget(underlays[activeFloorId]?.src ? 'auto-boundary' : 'boundary');
-      setMode('draw');
-    }
-    hadLocation.current = !!designLocation;
-  }, [designLocation]); // eslint-disable-line react-hooks/exhaustive-deps
   const [fileName, setFileName] = useState(null);
   const fileHandleRef = useRef(null);
   const [dirty, setDirty] = useState(false);
@@ -2867,12 +2697,6 @@ export default function Takeoff() {
   // The start screen shows until the user opens a file, starts a new project
   // or reopens a drawing left in this browser.
   const [startScreen, setStartScreen] = useState(true);
-  // The project form: { mode: 'new' } to start one, { mode: 'edit' } to change
-  // the open one (required: true when the drawing has no weather station).
-  const [projectDialog, setProjectDialog] = useState(null);
-  // The weather-station prompt for an open drawing that has none was closed:
-  // don't reopen it until another drawing is opened.
-  const [skipWeatherPrompt, setSkipWeatherPrompt] = useState(false);
   // This drawing's id: keys its recovery copy and is saved in the file.
   const docIdRef = useRef(newDocId());
   const exitingRef = useRef(false);
@@ -2886,12 +2710,10 @@ export default function Takeoff() {
       docId: docIdRef.current,
       rooms, openings, dimensions, angleDimensions, floors, activeFloorId, floorBoundaries, planLog,
       jobTime: { ...jobTimeRef.current },
-      wallFrames: wallFramesRaw, ceilingFrames: ceilingFramesRaw, floorFrames: floorFramesRaw, designLocation, buildingOrientation, blowerCfm, ductDesign, hvac, blockLoad,
       grid: { cellWidthFt, cellHeightFt, snapWidthFt, snapHeightFt, gridCols, gridRows, snapToGrid, gridOn },
     },
     underlays,
   }), [projectInfo, rooms, openings, dimensions, angleDimensions, floors, activeFloorId, floorBoundaries, planLog,
-    wallFramesRaw, ceilingFramesRaw, floorFramesRaw, designLocation, buildingOrientation, blowerCfm, ductDesign, hvac, blockLoad,
     cellWidthFt, cellHeightFt, snapWidthFt, snapHeightFt, gridCols, gridRows, snapToGrid, gridOn, underlays]);
 
   useEffect(() => { if (rooms.length || Object.keys(underlays).length) jobStartedRef.current = true; }, [rooms.length, underlays]);
@@ -2973,7 +2795,8 @@ export default function Takeoff() {
       void indoorUnits; void indoorUnitId; void indoorModel;
       return Array.isArray(r.parts) ? { ...r, parts: r.parts.map(({ indoorUnitId: a, indoorModel: b, ...pt }) => { void a; void b; return pt; }) } : r;
     }));
-    setOpenings(d.openings || []);
+    // Older files carry window and door heat-loss values: dropped here.
+    setOpenings((d.openings || []).map(({ uFactor, shgc, ...o }) => o)); // eslint-disable-line no-unused-vars
     setDimensions(d.dimensions || []);
     setPlanLog(d.planLog || {});
     jobTimeRef.current = { activeMs: Number(d.jobTime?.activeMs) || 0, firstReportMs: d.jobTime?.firstReportMs ?? null };
@@ -2982,15 +2805,6 @@ export default function Takeoff() {
     setFloorBoundaries(d.floorBoundaries && typeof d.floorBoundaries === 'object' ? d.floorBoundaries : {});
     setSelectedLeftover(null);
     setActiveFloorId(fl.some((f) => f.id === d.activeFloorId) ? d.activeFloorId : fl[0].id);
-    setWallFrames(d.wallFrames || {});
-    setCeilingFrames(d.ceilingFrames || {});
-    setFloorFrames(d.floorFrames || {});
-    setDesignLocation(d.designLocation || null);
-    setBuildingOrientation(d.buildingOrientation || 'N');
-    setBlowerCfm(Number.isFinite(d.blowerCfm) ? d.blowerCfm : null);
-    setDuctDesign(d.ductDesign && typeof d.ductDesign === 'object' ? d.ductDesign : null);
-    setHvac(d.hvac && typeof d.hvac === 'object' ? d.hvac : null);
-    setBlockLoad(d.blockLoad && typeof d.blockLoad === 'object' ? d.blockLoad : null);
     // A drawing saved before the grid size was kept in the file was drawn on
     // 1 ft cells (the old starting size).
     setCellWidthFt(g.cellWidthFt || 1);
@@ -3043,7 +2857,7 @@ export default function Takeoff() {
   // A blank job with one floor, then the plan picker: import a PDF and go.
   const pdfInputRef = useRef(null);
   const startFromPdf = () => {
-    createProject({ floorRows: [{ name: 'FIRST FLOOR', main: true, defaults: newFloorDefaults(true) }] });
+    createProject({ floorRows: [{ name: 'FIRST FLOOR', main: true }] });
     setToolCategory('plan');
     setTimeout(() => pdfInputRef.current?.click(), 0);
   };
@@ -3062,43 +2876,29 @@ export default function Takeoff() {
     resetDrawing();
     setStartScreen(true);
   };
-  // The New project form's Create: a blank drawing with the job's details,
-  // weather station and orientation.
+  // A blank drawing with the job's details and its floors.
   const createProject = (v) => {
     if (!startScreen) clearRecovery(docIdRef.current);
     resetDrawing();
     setProjectInfo(projectFields(v));
-    setDesignLocationRaw(v.designLocation ? { ...v.designLocation, houseInfil: { tightness: v.tightness || 'Average Home' } } : v.designLocation);
-    setBuildingOrientation(v.buildingOrientation || 'N');
-    if (v.ducts) setHvac((h) => ({ ...(h || { v: 2, systems: [], zones: [] }), ducts: v.ducts }));
-    // The floors set up in the form, bottom to top, each with its room defaults.
+    // The floors, bottom to top.
     if (Array.isArray(v.floorRows) && v.floorRows.length) {
       const made = v.floorRows.map((r, i) => ({
         id: `floor-${floorSeq++}`, name: (r.name || '').trim() || `FLOOR ${i + 1}`, expanded: true, visible: true, notationsVisible: true,
-        color: FLOOR_COLOR_PALETTE[i % FLOOR_COLOR_PALETTE.length], defaults: r.defaults,
+        color: FLOOR_COLOR_PALETTE[i % FLOOR_COLOR_PALETTE.length],
       }));
       setFloors(made);
       const main = v.floorRows.findIndex((r) => r.main);
       setActiveFloorId(made[main >= 0 ? main : 0].id);
     }
-    setProjectDialog(null);
     setStartScreen(false);
-    setSkipWeatherPrompt(false);
   };
   // The start screen's Cancel: close it and stay on the empty canvas (no
   // project yet; File > New drawing or Open when ready).
   const cancelStartScreen = () => {
     setStartScreen(false);
-    setSkipWeatherPrompt(true);
     recoveryChecked.current = true;
   };
-  // A drawing with no weather station (an older file, say) can't have loads:
-  // ask for the project details as soon as it's open.
-  useEffect(() => {
-    // Improvisor needs no weather station: never prompt.
-    void startScreen; void projectDialog; void designLocation; void skipWeatherPrompt;
-  }, [startScreen, projectDialog, designLocation, skipWeatherPrompt]);
-  // (Opening, reopening or creating a drawing turns the prompt back on.)
 
   // Save (or Save As) the drawing to a .ccdraw file on disk.
   const saveDrawing = async (saveAs = false) => {
@@ -3152,7 +2952,6 @@ export default function Takeoff() {
       setStartScreen(false);
       noteRecentFile({ fileName: picked.file.name, projectName: drawing?.project?.name || '', handle: picked.handle })
         .then(() => listRecentFiles()).then((l) => setRecentFiles(l.slice(0, 5)));
-      setSkipWeatherPrompt(false);
       recoveryChecked.current = true;
       // The recovery copy starts as the file itself, with no unsaved changes.
       saveRecovery({ drawing: { ...drawing, docId: docIdRef.current }, underlays: ul },
@@ -3184,7 +2983,6 @@ export default function Takeoff() {
     fileHandleRef.current = rec.handle;
     setFileName(fromFile.fileName);
     setStartScreen(false);
-    setSkipWeatherPrompt(false);
     noteRecentFile({ fileName: fromFile.fileName, projectName: fromFile.drawing?.project?.name || '', handle: rec.handle })
       .then(() => listRecentFiles()).then((l) => setRecentFiles(l.slice(0, 5)));
     saveRecovery({ drawing: { ...fromFile.drawing, docId: docIdRef.current }, underlays: fromFile.underlays },
@@ -3256,9 +3054,6 @@ export default function Takeoff() {
           if (room) {
             setRoomClipboard({
               room: { ...room },
-              wallFrame: wallFramesRaw[room.id] || null,
-              ceilingFrame: ceilingFramesRaw[room.id] || null,
-              floorFrame: floorFramesRaw[room.id] || null,
               roomOpenings: openings.filter((o) => o.roomId === room.id).map((o) => ({ ...o })),
               offset: 0,
             });
@@ -3288,9 +3083,6 @@ export default function Takeoff() {
             label: `${src.label || 'Room'} copy`,
           };
           setRooms((prev) => [...prev, newRoom]);
-          if (roomClipboard.wallFrame) setWallFrames((prev) => ({ ...prev, [newId]: roomClipboard.wallFrame }));
-          if (roomClipboard.ceilingFrame) setCeilingFrames((prev) => ({ ...prev, [newId]: roomClipboard.ceilingFrame }));
-          if (roomClipboard.floorFrame) setFloorFrames((prev) => ({ ...prev, [newId]: roomClipboard.floorFrame }));
           if (roomClipboard.roomOpenings?.length) {
             const dupOpenings = roomClipboard.roomOpenings.map((o) => ({
               ...o,
@@ -3324,7 +3116,7 @@ export default function Takeoff() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, selectedRoomId, selectedRoomIds, selectedDimensionId, selectedDimensionIds, selectedAngleDimensionId, selectedAngleDimensionIds, selectedOpeningId, selectedOpeningIds, openingClipboard, roomClipboard, lastCopyKind, openings, rooms, cellWidthFt, cellHeightFt, selectedLooseId, looseOpenings, gridCols, gridRows, wallFrames, ceilingFrames, floorFrames, activeFloorId, commit, selectedLeftover, leftoverByFloor]);
+  }, [undo, redo, selectedRoomId, selectedRoomIds, selectedDimensionId, selectedDimensionIds, selectedAngleDimensionId, selectedAngleDimensionIds, selectedOpeningId, selectedOpeningIds, openingClipboard, roomClipboard, lastCopyKind, openings, rooms, cellWidthFt, cellHeightFt, selectedLooseId, looseOpenings, gridCols, gridRows, activeFloorId, commit, selectedLeftover, leftoverByFloor]);
 
   // Combine is only allowed when the selected rooms form one connected group
   // joined by shared walls — prevents merging rooms that don't touch.
@@ -3349,7 +3141,7 @@ export default function Takeoff() {
 
       {/* Start screen: open a file, start a new project, or reopen a drawing
           left in this browser. */}
-      {startScreen && !projectDialog && (
+      {startScreen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
             <div className="mb-3 flex items-center justify-between">
@@ -3460,10 +3252,6 @@ export default function Takeoff() {
         hasRooms={rooms.length > 0}
         activeOpening={activeOpening}
         setActiveOpening={setActiveOpening}
-        designLocation={designLocation}
-        setDesignLocation={setDesignLocation}
-        buildingOrientation={buildingOrientation}
-        setBuildingOrientation={setBuildingOrientation}
         dragSize={dragSize}
         category={toolCategory}
         setCategory={chooseCategory}
@@ -3527,14 +3315,12 @@ export default function Takeoff() {
       />
 
 
-      {/* The picked category's tools, in a row under the toolbar, so the Load
-          Manager on the left is free to show in full. */}
+      {/* The picked category's tools, in a row under the toolbar. */}
       <div className="mb-3">
             <ToolCard
               layout="row"
               category={toolCategory}
               mode={mode} setMode={setMode}
-              roomSize={roomSize} setRoomSize={setRoomSize} roomSizeValid={roomSizeValid}
               activeOpening={activeOpening} setActiveOpening={setActiveOpening}
               hasRooms={rooms.length > 0}
               canCombine={canCombineRooms} onCombine={combineRooms}
@@ -3547,8 +3333,6 @@ export default function Takeoff() {
               leftoverSelected={!!selectedLeftover}
               onLeftoverToRooms={leftoverToRooms} onRemoveBoundary={removeBoundary}
               hasUnderlay={!!activeUnderlay?.src} autoBusy={autoBusy}
-              insulationValues={insulationValues} onSetInsulation={onSetInsulation} insulationDisabled={!insRoomId} insulationScope={insulationScope}
-              designLocation={designLocation} setDesignLocation={setDesignLocation}
               underlayProps={{
                 underlay: activeUnderlay,
                 floorName: floors.find((f) => f.id === activeFloorId)?.name,
@@ -3578,7 +3362,6 @@ export default function Takeoff() {
         <DrawCanvas
           rooms={rooms}
           roomInfo={roomInfo}
-          roomLoads={roomLoads}
           mode={mode}
           selectedRoomId={selectedRoomId}
           selectedRoomIds={selectedRoomIds}
@@ -3742,8 +3525,6 @@ export default function Takeoff() {
             onRenameRoom={renameRoom}
             onSetFloorColor={setFloorColor}
             docked
-            cellWidthFt={cellWidthFt}
-            cellHeightFt={cellHeightFt}
             resetKey={fileSeq}
           />}
       </div>
@@ -3773,7 +3554,6 @@ export default function Takeoff() {
           opening={openingContextMenu.op}
           onSetSwing={(swing) => setOpeningSwing(openingContextMenu.op.id, swing)}
           onSetDoorType={(doorType) => setOpeningDoorType(openingContextMenu.op.id, doorType)}
-          onSetUValue={(v) => setOpeningUValue(openingContextMenu.op.id, v)}
           onEditSize={() => openEditDialog(openingContextMenu.op)}
           onDelete={() => deleteOpening(openingContextMenu.op.id)}
           onClose={() => setOpeningContextMenu(null)}
