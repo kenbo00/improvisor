@@ -27,8 +27,7 @@ import ToolCard from '@/components/draw/ToolCard';
 import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
 import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText } from '@/lib/autoRooms';
-import { effectiveFrames, defaultCeilingHeight, newFloorDefaults } from '@/lib/roomDefaults';
-import View3D from '@/components/draw/View3D';
+import { effectiveFrames, newFloorDefaults } from '@/lib/roomDefaults';
 import { pointInPoly } from '@/components/draw/roomGeometry';
 import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
@@ -260,8 +259,6 @@ export default function Takeoff() {
   const [ductDesign, setDuctDesign] = useState(null);
   // Air handlers and their zones (lib/zones); null = one air handler, one zone.
   const [hvac, setHvac] = useState(null);
-  // The 3D view: { floorId, roomId } while open.
-  const [view3d, setView3d] = useState(null);
   // Counts new projects and opened files (panels reset their view on it).
   const [fileSeq, setFileSeq] = useState(0);
   // Quick block load (lib/blockLoad): the whole house from a few numbers per floor.
@@ -930,11 +927,6 @@ export default function Takeoff() {
   // Each room also learns the wall insulation of the room drawn under it on
   // the floor below (the basement or crawl space a floor over unconditioned
   // space loses heat into: Manual J Table 4A construction 19).
-  // Rooms with their floor's default ceiling height filled in (3D view).
-  const calcRooms = useMemo(() => rooms.map((r) => {
-    const ch = r.ceilingHeight == null ? defaultCeilingHeight(r, floors) : null;
-    return ch != null ? { ...r, ceilingHeight: ch } : r;
-  }), [rooms, floors]);
 
   // No loads in this app: rooms carry no heating, cooling or CFM.
   const roomLoads = useMemo(() => ({}), []);
@@ -3446,11 +3438,6 @@ export default function Takeoff() {
         zoom={zoom}
         setZoom={setZoom}
         onCenterView={centerView}
-        onView3D={hasRooms ? () => {
-          const sel = rooms.find((r) => r.id === selectedRoomId);
-          const fid = sel?.floorId || (rooms.some((r) => r.floorId === activeFloorId) ? activeFloorId : rooms[0]?.floorId);
-          setView3d({ floorId: fid, roomId: sel && !sel.openToBelow ? sel.id : null });
-        } : null}
         onClear={clearAll}
         onUndo={undo}
         onRedo={redo}
@@ -3472,18 +3459,6 @@ export default function Takeoff() {
         dragSize={dragSize}
         category={toolCategory}
         setCategory={chooseCategory}
-      />
-      <View3D
-        open={!!view3d}
-        onClose={() => setView3d(null)}
-        floorId={view3d?.floorId}
-        roomId={view3d?.roomId}
-        rooms={rooms}
-        openings={openings}
-        floors={floors}
-        cellWidthFt={cellWidthFt}
-        cellHeightFt={cellHeightFt}
-        ceilingFrames={ceilingFrames}
       />
       <PagePickerDialog
         open={!!pagePicker}
@@ -3740,7 +3715,7 @@ export default function Takeoff() {
         {/* The Floor Manager, pinned on the right, as wide as the left column. */}
   {floorPanel && <LayerManager
             floors={floors}
-            rooms={calcRooms}
+            rooms={rooms}
             activeFloorId={activeFloorId}
             selectedRoomId={selectedRoomId}
             onAddFloor={addFloor}

@@ -79,5 +79,3 @@ export function conditionedFloorArea(allRooms, cellWidthFt = 1, cellHeightFt = 1
     .reduce((s, r) => s + roomFootprintAreaFt(r, cellWidthFt, cellHeightFt), 0);
 }
 
-// A vaulted ceiling (drawn in 3D).
-export const isVaulted = (f) => !!f && f.ceilingType !== 'partition' && !!(f.vaulted || f.ceilingType === 'cathedral');

@@ -4,7 +4,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import SettingsMenu from '@/components/draw/SettingsMenu';
-import { Trash2, ZoomIn, ZoomOut, Crosshair, Undo2, Redo2, MousePointer2, Layers, Eraser, GripVertical, FilePlus, FolderOpen, Save, Check, FileText, ClipboardList, ScanSearch, AirVent, Boxes, Calculator, Box } from 'lucide-react';
+import { Trash2, ZoomIn, ZoomOut, Crosshair, Undo2, Redo2, MousePointer2, Layers, Eraser, GripVertical, FilePlus, FolderOpen, Save, Check, FileText, ClipboardList, ScanSearch, AirVent, Boxes, Calculator } from 'lucide-react';
 import MenuBar from '@/components/draw/MenuBar';
 
 // The job timer's readout beside the file name: active minutes on this drawing,
@@ -73,8 +73,6 @@ export default function DrawToolbar({
   snapToGrid, setSnapToGrid,
   gridOn, setGridOn, roomInfo = {}, setRoomInfo,
   zoom, setZoom, onCenterView,
-  // The 3D view of the floor (null until a room exists).
-  onView3D = null,
   onClear,
   onUndo, onRedo, onDelete,
   canUndo, canRedo, canDelete,
@@ -290,9 +288,6 @@ export default function DrawToolbar({
             {onCenterView && (
               <button onClick={onCenterView} className={iconBtn} title="Center the work in the view"><Crosshair className="h-4 w-4" /></button>
             )}
-            <button onClick={onView3D || undefined} disabled={!onView3D} className={`${iconBtn} flex items-center gap-1 disabled:opacity-40`} title="3D view of this floor (or the selected room)">
-              <Box className="h-4 w-4" />{!compact && <span className="text-xs font-semibold">3D</span>}
-            </button>
             {gridSettings && (
               <>
                 <div className="w-px h-5 bg-border mx-0.5" aria-hidden />
@@ -357,7 +352,6 @@ export default function DrawToolbar({
         { label: 'Zoom window', icon: ScanSearch, checked: mode === 'zoom-window', onClick: () => { setMode(mode === 'zoom-window' ? 'select' : 'zoom-window'); setActiveOpening?.(null); } },
         { label: `Actual size (100%)`, onClick: () => setZoom(1) },
         { label: 'Center the work', icon: Crosshair, onClick: () => onCenterView?.(), disabled: !onCenterView },
-        { label: '3D view…', icon: Box, onClick: () => onView3D?.(), disabled: !onView3D },
         { separator: true },
         { label: 'Grid', box: true, keepOpen: true, checked: !!gridOn, onClick: () => setGridOn?.(!gridOn) },
         { label: 'Snap to grid', box: true, keepOpen: true, checked: !!snapToGrid, onClick: () => setSnapToGrid?.(!snapToGrid) },
