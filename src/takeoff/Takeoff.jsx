@@ -732,6 +732,8 @@ export default function Takeoff() {
         const hit = rooms.filter((r) => r.floorId === activeFloorId && r.visible !== false
           && roomPolygons(r, getOutlinePoints).some((poly) => pointInPoly(pt.col, pt.row, poly)))
           .sort((a, b) => roomFootprintAreaFt(a, 1, 1) - roomFootprintAreaFt(b, 1, 1))[0];
+        // (Ctrl+click adds a room to the selection instead: the canvas
+        // handles that itself, for Combine.)
         if (hit) { setSelectedRoomId(hit.id); setSelectedRoomIds([]); return; }
       }
       if (w < 1 || h < 1) autoRoomInBox(null, { col: col + w / 2, row: row + h / 2 }, stairs);
@@ -2128,8 +2130,6 @@ export default function Takeoff() {
     setSelectedRoomIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  // Merge every selected room (single selection + Ctrl-built multi-selection)
-  // into one room spanning their shared bounding box.
   // Combine: join the selected rooms (side by side, sharing walls) into one
   // room whose outline is theirs together, with the walls between them gone.
   // Works on any room shape. The joined room takes the first room's name and

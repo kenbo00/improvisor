@@ -89,18 +89,15 @@ const HELP = {
     ['Next', 'Once the boundary is set, draw the rooms with the Draw tools; they snap to it and take their space out of it.'],
   ],
   draw: [
-    ['Room', 'Drag corner to corner.'],
-    ['Wall by Wall', 'Click each corner, then the first corner again.'],
     ['Window / Door', 'Drag a box around one on the plan to size it from the plan, or click an outside wall.'],
     ['Auto Room', 'Click inside a room on the plan and it fills out to the walls, or drag a box around an open area.'],
     ['Auto Outline', 'For an odd-shaped room: click roughly around its corners, then the first corner again; the room is read from the plan inside your outline.'],
     ['Auto Stairs', 'Like Auto Room, for a stairway: click it or box it. Treads are drawn every 12".'],
-    ['Dimension', 'Click a wall, then another wall: a dimension goes between them. Click a corner of an odd-shaped room for its angle.'],
+    ['Combine', 'Click a room, Ctrl+click the rooms beside it, then Combine: they become one room and the walls between them go. Works on any shape, including rooms from Auto Room. Undo splits them again.'],
     ['Tip', 'Trace the floor with Boundary first and rooms will fill it in. Esc cancels.'],
   ],
   edit: [
     ['Edit Points', 'Drag a room\'s corners or walls.'],
-    ['Combine', 'Click a room, Ctrl+click the rooms beside it, then Combine: they become one room and the walls between them go. Works on any shape, including rooms from Auto Room. Undo splits them again.'],
     ['Subtract', 'Ctrl+click rooms; the later ones are cut out of the first.'],
     ['Edit Angle', 'Click the wall that stays put, then the wall it meets at the corner, and type the angle inside the room (135° for a bay corner). The second wall turns about the corner and keeps its length.'],
   ],
@@ -243,6 +240,7 @@ export default function ToolCard(p) {
               title={!hasUnderlay ? 'Load a plan (Import) first' : 'Like Auto Room, for a stairway: click it or box it; treads are drawn every 12"'} />
             <Tile icon={WindowIcon} label="Window" active={activeOpening === 'window'} onClick={() => pickOpening('window')} title="Drag a box around a window on the plan, or click an outside wall" />
             <Tile icon={DoorIcon} label="Door" active={activeOpening === 'door'} onClick={() => pickOpening('door')} title="Drag a box around a door on the plan, or click an outside wall" />
+            <Tile icon={Layers} label={`Combine${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canCombine} onClick={onCombine} title="Join the selected rooms that share walls into one room (click a room, then Ctrl+click the rooms beside it)" />
           </Grid>
         </>
       );
@@ -252,7 +250,6 @@ export default function ToolCard(p) {
         <>
           <Grid>
             <Tile icon={EditPointsIcon} label="Edit Points" active={mode === 'edit-points'} disabled={!hasRooms} onClick={() => pickMode('edit-points')} title="Drag a room's corners or walls" />
-            <Tile icon={Layers} label={`Combine${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canCombine} onClick={onCombine} title="Join the selected rooms that share walls into one room (Ctrl+click to pick several)" />
             <Tile icon={Minus} label={`Subtract${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canSubtract} onClick={onSubtract} title="Cut the selected rooms out of the first one" />
             <Tile icon={TriangleRight} label="Edit Angle" active={mode === 'angle-edit'} disabled={!hasRooms} onClick={() => pickMode('angle-edit')} title="Click two walls that meet at a corner, then type the angle between them" />
           </Grid>

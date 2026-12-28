@@ -1199,6 +1199,14 @@ export default function DrawCanvas({
       let toggle = null;
       if (opEl) toggle = { kind: 'opening', id: opEl.getAttribute('data-opening-id') };
       else if (roomEl && (mode === 'select' || mode === 'edit-points')) toggle = { kind: 'room', id: roomEl.getAttribute('data-room-id') };
+      else if (mode === 'draw' && (drawTarget === 'auto' || drawTarget === 'auto-stairs')) {
+        // Auto Room: Ctrl+click a room drawn on this floor to add it to the
+        // selection (to Combine it with others) without leaving the tool.
+        const { col, row } = toGridFloat(e);
+        const hit = [...rooms].reverse().find((rm) => (rm.floorId || activeFloorId) === activeFloorId && rm.visible !== false && !rm.openToBelow
+          && pointInPoly(col, row, getOutlinePoints(rm) || []));
+        if (hit) toggle = { kind: 'room', id: hit.id };
+      }
       try { svgRef.current.setPointerCapture(e.pointerId); } catch { /* non-real pointer */ }
       const container = svgRef.current?.parentElement;
       setPanDrag({ startX: e.clientX, startY: e.clientY, scrollLeft: container?.scrollLeft ?? 0, scrollTop: container?.scrollTop ?? 0, toggle });
