@@ -32,7 +32,7 @@ import { pointInPoly } from '@/components/draw/roomGeometry';
 import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
 import { FLOOR_COLOR_PALETTE } from '@/components/draw/FloorColorPicker';
-import { buildFloorDxf } from '@/lib/dxfExport';
+import { buildFloorDxf, dxfOrigin } from '@/lib/dxfExport';
 import { roomFootprintAreaFt } from '@/lib/geometry';
 import { roomEdges, moveDimWithRoom, moveDimWithResize, reanchorDimensions, selectedRoomsConnected, simplifyCollinearPts, gridSettingsKey, loadGridSettings, stairRun } from '@/lib/ccDrawHelpers';
 
@@ -2102,8 +2102,10 @@ export default function Takeoff() {
   const exportDxf = async (floorIds) => {
     const pdfName = Object.values(planLog || {})[0]?.name || '';
     const base = String(projectInfo.name || pdfName || fileName || 'plan').replace(/\.[^.]+$/, '').replace(/[^\w .-]+/g, '').trim() || 'plan';
+    // One origin (lower-left corner of the whole house, every floor) so floors exported apart still stack.
+    const origin = dxfOrigin(rooms, Object.values(floorBoundaries || {}).flat());
     const files = floorIds.map((fid) => {
-      const { text, roomCount, boundaryCount } = buildFloorDxf({ rooms, openings, floorId: fid, cellWidthFt, cellHeightFt, boundary: floorBoundaries[fid] || null });
+      const { text, roomCount, boundaryCount } = buildFloorDxf({ rooms, openings, floorId: fid, cellWidthFt, cellHeightFt, boundary: floorBoundaries[fid] || null, origin });
       const floorName = floors.find((f) => f.id === fid)?.name || 'Floor';
       const name = floors.length > 1 ? `${base} - ${floorName}.dxf` : `${base}.dxf`;
       return { text, roomCount: roomCount + boundaryCount, name: name.replace(/[^\w .-]+/g, '') };

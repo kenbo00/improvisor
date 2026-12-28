@@ -43,13 +43,15 @@ const clean = (s) => String(s || '').replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x
  * Build the DXF text for one floor.
  * rooms: the drawing's rooms; openings: its windows and doors;
  * floorId: the floor to export; cellWidthFt / cellHeightFt: feet per grid cell;
- * boundary: the floor's boundary outlines (arrays of { col, row }), or null.
+ * boundary: the floor's boundary outlines (arrays of { col, row }), or null;
+ * origin: { col, row } from dxfOrigin for all floors of one export, or null.
  * Returns { text, roomCount, boundaryCount }.
  */
-export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt = 1, cellHeightFt = 1, boundary = null }) {
+export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt = 1, cellHeightFt = 1, boundary = null, origin = null }) {
+  let ox = 0, oy = 0;
   const ents = [];
   const line = (layer, x1, y1, x2, y2) => {
-    ents.push('0', 'LINE', '8', layer, '10', n(x1), '20', n(-y1), '30', '0', '11', n(x2), '21', n(-y2), '31', '0');
+    ents.push('0', 'LINE', '8', layer, '10', n(x1 - ox), '20', n(oy - y1), '30', '0', '11', n(x2 - ox), '21', n(oy - y2), '31', '0');
   };
   const text = (layer, x, y, h, s, rot = 0) => {
     const t = clean(s);
@@ -57,8 +59,8 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
     // Centred on (x, y): horizontal centre (72 = 1), vertical middle (73 = 2);
     // rot in degrees, counter-clockwise, in DXF's y-up frame.
     // All text in red (color 1), whatever its layer, so it reads on a white or black screen.
-    ents.push('0', 'TEXT', '8', layer, '62', '1', '10', n(x), '20', n(-y), '30', '0', '40', n(h), '1', t,
-      ...(rot ? ['50', n(rot)] : []), '72', '1', '73', '2', '11', n(x), '21', n(-y), '31', '0');
+    ents.push('0', 'TEXT', '8', layer, '62', '1', '10', n(x - ox), '20', n(oy - y), '30', '0', '40', n(h), '1', t,
+      ...(rot ? ['50', n(rot)] : []), '72', '1', '73', '2', '11', n(x - ox), '21', n(oy - y), '31', '0');
   };
   const seen = new Set();
   const key = (a, b) => {
@@ -70,6 +72,15 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   let roomCount = 0;
   const shown = rooms.filter((r) => r.floorId === floorId && !r.block);
+  // The drawing sits just off 0,0 at its lower-left corner (all coordinates
+  // positive), as plans usually do: some importers (Wrightsoft) cut off what
+  // lies outside the sheet they assume from the origin. `origin` (grid cells:
+  // the leftmost column and the lowest row) is shared by every floor of one
+  // export so the floors still stack; without it, this floor's own corner.
+  const o = origin || dxfOrigin(shown, boundary);
+  // Two feet in from 0,0, so the margin round the drawing is positive too.
+  ox = o.col * cellWidthFt * 12 - 24;
+  oy = o.row * cellHeightFt * 12 + 24;
   for (const r of shown) {
     const pts = roomCorners(r) || [];
     if (pts.length < 3) continue;
@@ -143,10 +154,10 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
   const out = [];
   out.push('0', 'SECTION', '2', 'HEADER',
     '9', '$ACADVER', '1', 'AC1009',
-    '9', '$EXTMIN', '10', n(minX - PAD), '20', n(-maxY - PAD), '30', '0',
-    '9', '$EXTMAX', '10', n(maxX + PAD), '20', n(-minY + PAD), '30', '0',
-    '9', '$LIMMIN', '10', n(minX - PAD), '20', n(-maxY - PAD),
-    '9', '$LIMMAX', '10', n(maxX + PAD), '20', n(-minY + PAD),
+    '9', '$EXTMIN', '10', n(minX - ox - PAD), '20', n(oy - maxY - PAD), '30', '0',
+    '9', '$EXTMAX', '10', n(maxX - ox + PAD), '20', n(oy - minY + PAD), '30', '0',
+    '9', '$LIMMIN', '10', n(minX - ox - PAD), '20', n(oy - maxY - PAD),
+    '9', '$LIMMAX', '10', n(maxX - ox + PAD), '20', n(oy - minY + PAD),
     '0', 'ENDSEC');
   out.push('0', 'SECTION', '2', 'TABLES',
     '0', 'TABLE', '2', 'LTYPE', '70', '1',
@@ -185,4 +196,16 @@ function uncovered(A, B, segs) {
   }
   if (len - t >= 1) out.push([t, len]);
   return out.map(([a, b]) => [[A[0] + ux * a, A[1] + uy * a], [A[0] + ux * b, A[1] + uy * b]]);
+}
+
+// The lower-left corner (leftmost column, lowest row on screen) of the rooms
+// and boundary outlines given, in grid cells: the DXF origin.
+export function dxfOrigin(rooms = [], boundary = null) {
+  let col = Infinity, row = -Infinity;
+  for (const r of rooms || []) {
+    if (r.block) continue;
+    for (const p of roomCorners(r) || []) { col = Math.min(col, p.col); row = Math.max(row, p.row); }
+  }
+  for (const poly of boundary || []) for (const p of poly || []) { col = Math.min(col, p.col); row = Math.max(row, p.row); }
+  return Number.isFinite(col) && Number.isFinite(row) ? { col, row } : { col: 0, row: 0 };
 }
