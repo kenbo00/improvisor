@@ -135,12 +135,18 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
     });
   }
   if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 120; maxY = 120; }
+  // The drawing's extents and limits, two feet clear of the walls all round:
+  // some importers (Wrightsoft among them) treat the extents as the edge of
+  // the sheet and can leave out a wall lying exactly on it.
+  const PAD = 24;
 
   const out = [];
   out.push('0', 'SECTION', '2', 'HEADER',
     '9', '$ACADVER', '1', 'AC1009',
-    '9', '$EXTMIN', '10', n(minX), '20', n(-maxY), '30', '0',
-    '9', '$EXTMAX', '10', n(maxX), '20', n(-minY), '30', '0',
+    '9', '$EXTMIN', '10', n(minX - PAD), '20', n(-maxY - PAD), '30', '0',
+    '9', '$EXTMAX', '10', n(maxX + PAD), '20', n(-minY + PAD), '30', '0',
+    '9', '$LIMMIN', '10', n(minX - PAD), '20', n(-maxY - PAD),
+    '9', '$LIMMAX', '10', n(maxX + PAD), '20', n(-minY + PAD),
     '0', 'ENDSEC');
   out.push('0', 'SECTION', '2', 'TABLES',
     '0', 'TABLE', '2', 'LTYPE', '70', '1',
