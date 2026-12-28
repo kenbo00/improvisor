@@ -7,7 +7,9 @@
 // The drawing's y axis runs down the screen; DXF's runs up, so y is flipped.
 //
 // Layers:
-//   WALLS    room outlines (a wall shared by two rooms is drawn once)
+//   WALLS    room outlines (a wall shared by two rooms is drawn once), plus
+//            the floor's boundary where no room wall already runs along it
+//            (outside walls of hallways and other spaces not made into rooms)
 //   WINDOWS  each window: a line along the wall plus a tick at each end
 //   DOORS    each door or glass door, the same way
 //   OPENINGS doorways with no door
@@ -40,10 +42,11 @@ const clean = (s) => String(s || '').replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x
 /**
  * Build the DXF text for one floor.
  * rooms: the drawing's rooms; openings: its windows and doors;
- * floorId: the floor to export; cellWidthFt / cellHeightFt: feet per grid cell.
- * Returns { text, roomCount }.
+ * floorId: the floor to export; cellWidthFt / cellHeightFt: feet per grid cell;
+ * boundary: the floor's boundary outlines (arrays of { col, row }), or null.
+ * Returns { text, roomCount, boundaryCount }.
  */
-export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt = 1, cellHeightFt = 1 }) {
+export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt = 1, cellHeightFt = 1, boundary = null }) {
   const ents = [];
   const line = (layer, x1, y1, x2, y2) => {
     ents.push('0', 'LINE', '8', layer, '10', n(x1), '20', n(-y1), '30', '0', '11', n(x2), '21', n(-y2), '31', '0');
@@ -62,6 +65,8 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
     const p = `${n(a[0])},${n(a[1])}`, q = `${n(b[0])},${n(b[1])}`;
     return p < q ? `${p}|${q}` : `${q}|${p}`;
   };
+  // Room walls drawn so far, to leave out the parts of the boundary they cover.
+  const wallSegs = [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   let roomCount = 0;
   const shown = rooms.filter((r) => r.floorId === floorId && !r.block);
@@ -79,7 +84,7 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
       minX = Math.min(minX, A[0]); maxX = Math.max(maxX, A[0]);
       minY = Math.min(minY, A[1]); maxY = Math.max(maxY, A[1]);
       const k = key(A, B);
-      if (!seen.has(k)) { seen.add(k); line('WALLS', A[0], A[1], B[0], B[1]); }
+      if (!seen.has(k)) { seen.add(k); line('WALLS', A[0], A[1], B[0], B[1]); wallSegs.push([A, B]); }
       // Windows and doors on this wall (wall i runs from point i to point i+1).
       const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
       if (!len) return;
@@ -116,6 +121,19 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
     text('ROOMS', cx, cy - h * 0.7, h, r.label || 'Room');
     text('ROOMS', cx, cy + h * 0.7, h * 0.7, `${Math.round(Math.abs(area) / 2 / 144)} sq ft`);
   }
+  // The boundary: each side, less the stretches a room wall already draws.
+  let boundaryCount = 0;
+  for (const poly of boundary || []) {
+    if (!Array.isArray(poly) || poly.length < 3) continue;
+    boundaryCount += 1;
+    const P = poly.map((p) => [p.col * cellWidthFt * 12, p.row * cellHeightFt * 12]);
+    P.forEach((A, i) => {
+      const B = P[(i + 1) % P.length];
+      minX = Math.min(minX, A[0]); maxX = Math.max(maxX, A[0]);
+      minY = Math.min(minY, A[1]); maxY = Math.max(maxY, A[1]);
+      for (const [s0, s1] of uncovered(A, B, wallSegs)) line('WALLS', s0[0], s0[1], s1[0], s1[1]);
+    });
+  }
   if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 120; maxY = 120; }
 
   const out = [];
@@ -132,5 +150,33 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
   for (const [name, color] of LAYERS) out.push('0', 'LAYER', '2', name, '70', '0', '62', String(color), '6', 'CONTINUOUS');
   out.push('0', 'ENDTAB', '0', 'ENDSEC');
   out.push('0', 'SECTION', '2', 'ENTITIES', ...ents, '0', 'ENDSEC', '0', 'EOF');
-  return { text: `${out.join('\r\n')}\r\n`, roomCount };
+  return { text: `${out.join('\r\n')}\r\n`, roomCount, boundaryCount };
+}
+
+// The pieces of segment A-B that no segment in `segs` lies along (within half
+// an inch), as [[start, end], ...]. Pieces shorter than an inch are dropped.
+function uncovered(A, B, segs) {
+  const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+  if (len < 1) return [];
+  const ux = (B[0] - A[0]) / len, uy = (B[1] - A[1]) / len;
+  const TOL = 0.5;
+  const cover = [];
+  for (const [C, D] of segs) {
+    // Both ends of C-D on the line A-B?
+    const dC = Math.abs((C[0] - A[0]) * uy - (C[1] - A[1]) * ux);
+    const dD = Math.abs((D[0] - A[0]) * uy - (D[1] - A[1]) * ux);
+    if (dC > TOL || dD > TOL) continue;
+    const tC = (C[0] - A[0]) * ux + (C[1] - A[1]) * uy, tD = (D[0] - A[0]) * ux + (D[1] - A[1]) * uy;
+    const lo = Math.max(0, Math.min(tC, tD)), hi = Math.min(len, Math.max(tC, tD));
+    if (hi - lo > TOL) cover.push([lo, hi]);
+  }
+  cover.sort((a, b) => a[0] - b[0]);
+  const out = [];
+  let t = 0;
+  for (const [lo, hi] of cover) {
+    if (lo - t >= 1) out.push([t, lo]);
+    t = Math.max(t, hi);
+  }
+  if (len - t >= 1) out.push([t, len]);
+  return out.map(([a, b]) => [[A[0] + ux * a, A[1] + uy * a], [A[0] + ux * b, A[1] + uy * b]]);
 }

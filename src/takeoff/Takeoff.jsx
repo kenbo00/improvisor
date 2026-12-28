@@ -2101,10 +2101,10 @@ export default function Takeoff() {
     const pdfName = Object.values(planLog || {})[0]?.name || '';
     const base = String(projectInfo.name || pdfName || fileName || 'plan').replace(/\.[^.]+$/, '').replace(/[^\w .-]+/g, '').trim() || 'plan';
     const files = floorIds.map((fid) => {
-      const { text, roomCount } = buildFloorDxf({ rooms, openings, floorId: fid, cellWidthFt, cellHeightFt });
+      const { text, roomCount, boundaryCount } = buildFloorDxf({ rooms, openings, floorId: fid, cellWidthFt, cellHeightFt, boundary: floorBoundaries[fid] || null });
       const floorName = floors.find((f) => f.id === fid)?.name || 'Floor';
       const name = floors.length > 1 ? `${base} - ${floorName}.dxf` : `${base}.dxf`;
-      return { text, roomCount, name: name.replace(/[^\w .-]+/g, '') };
+      return { text, roomCount: roomCount + boundaryCount, name: name.replace(/[^\w .-]+/g, '') };
     }).filter((f) => f.roomCount > 0);
     if (!files.length) { toast({ title: 'Nothing to export', description: floorIds.length > 1 ? 'No floor has rooms yet.' : 'This floor has no rooms yet.' }); return; }
     const download = (f) => {
