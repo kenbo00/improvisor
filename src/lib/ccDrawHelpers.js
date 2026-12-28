@@ -188,3 +188,56 @@ export const loadGridSettings = (uid) => {
   } catch { /* ignore malformed entry */ }
   return null;
 };
+// Auto Stairs: a stairway is one straight run. When the fill from a click
+// spills through the doorway at the top or bottom of the stairs into the hall
+// beyond, keep just the rectangle the click is in. The outline (square
+// corners only) is cut into strips across its rows and, separately, its
+// columns; the strip under the click is stretched along while the next strip
+// has the same two sides, and the smaller of the two rectangles is kept (the
+// spill never shares both sides with the run). A rectangle, or an outline
+// with angled walls, comes back as it is.
+export const stairRun = (pts, point) => {
+  if (!Array.isArray(pts) || pts.length <= 4 || !point) return pts;
+  const E = 1e-6;
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    if (Math.abs(a.col - b.col) > E && Math.abs(a.row - b.row) > E) return pts;
+  }
+  // Inside spans of the outline across the line u = c (u = row or col).
+  const spans = (c, u, v) => {
+    const xs = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      if (Math.abs(a[v] - b[v]) > E) continue; // runs along u: crosses the line?
+      const lo = Math.min(a[u], b[u]), hi = Math.max(a[u], b[u]);
+      if (c > lo && c < hi) xs.push(a[v]);
+    }
+    xs.sort((p, q) => p - q);
+    const out = [];
+    for (let i = 0; i + 1 < xs.length; i += 2) out.push([xs[i], xs[i + 1]]);
+    return out;
+  };
+  // The rectangle along u (strips across u) holding the click, or null.
+  const rectAlong = (u, v) => {
+    const cuts = [...new Set(pts.map((p) => p[u]))].sort((p, q) => p - q);
+    const k = cuts.findIndex((c, i) => i + 1 < cuts.length && point[u] >= c && point[u] <= cuts[i + 1]);
+    if (k < 0) return null;
+    const spanAt = (i) => spans((cuts[i] + cuts[i + 1]) / 2, u, v).find(([lo, hi]) => point[v] >= lo - E && point[v] <= hi + E) || null;
+    const s = spanAt(k);
+    if (!s) return null;
+    const same = (t) => t && Math.abs(t[0] - s[0]) < E && Math.abs(t[1] - s[1]) < E;
+    let lo = k, hi = k;
+    while (lo > 0 && same(spans((cuts[lo - 1] + cuts[lo]) / 2, u, v).find(([a, b]) => a < s[1] - E && b > s[0] + E))) lo--;
+    while (hi + 2 < cuts.length && same(spans((cuts[hi + 1] + cuts[hi + 2]) / 2, u, v).find(([a, b]) => a < s[1] - E && b > s[0] + E))) hi++;
+    return { [u]: [cuts[lo], cuts[hi + 1]], [v]: s };
+  };
+  const byRows = rectAlong('row', 'col'), byCols = rectAlong('col', 'row');
+  const area = (r) => (r ? (r.row[1] - r.row[0]) * (r.col[1] - r.col[0]) : Infinity);
+  const r = area(byRows) <= area(byCols) ? byRows : byCols;
+  if (!r || !Number.isFinite(area(r)) || area(r) <= 0) return pts;
+  return [
+    { col: r.col[0], row: r.row[0] }, { col: r.col[1], row: r.row[0] },
+    { col: r.col[1], row: r.row[1] }, { col: r.col[0], row: r.row[1] },
+  ];
+};

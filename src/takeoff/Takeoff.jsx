@@ -34,7 +34,7 @@ import { serializeDrawing, parseDrawing, suggestDrawingFileName, pickDrawingSave
 import { FLOOR_COLOR_PALETTE } from '@/components/draw/FloorColorPicker';
 import { buildFloorDxf } from '@/lib/dxfExport';
 import { roomFootprintAreaFt } from '@/lib/geometry';
-import { roomEdges, moveDimWithRoom, moveDimWithResize, reanchorDimensions, selectedRoomsConnected, simplifyCollinearPts, gridSettingsKey, loadGridSettings } from '@/lib/ccDrawHelpers';
+import { roomEdges, moveDimWithRoom, moveDimWithResize, reanchorDimensions, selectedRoomsConnected, simplifyCollinearPts, gridSettingsKey, loadGridSettings, stairRun } from '@/lib/ccDrawHelpers';
 
 let roomSeq = 1;
 let dimSeq = 1;
@@ -620,6 +620,8 @@ export default function Takeoff() {
         grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
       });
       const f = found[0] && { ...found[0], pts: fitAroundExisting(snapToWalls(found[0].pts, 1), floorId).pts };
+      // A stairway is one straight run: drop any spill into the hall past its door.
+      if (f && f.pts && stairs && point) f.pts = stairRun(f.pts, point);
       if (!f || !f.pts) {
         toast({ title: 'No room found there', description: point ? 'Click inside a room on the plan, away from walls and fixtures, or drag a box around it.' : 'Drag the box around the room’s walls on the plan, or draw it with Room or Wall by Wall.' });
         return;
