@@ -385,7 +385,7 @@ export default function DrawToolbar({
       id: 'help', label: 'Help', items: [
         { label: 'Keyboard shortcuts', onClick: () => setShortcutsOpen(true) },
         { separator: true },
-        { label: 'About Plan to DXF', onClick: () => setAboutOpen(true) },
+        { label: 'About Improvisor', onClick: () => setAboutOpen(true) },
       ],
     },
   ];

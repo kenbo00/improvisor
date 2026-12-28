@@ -1,4 +1,4 @@
-# Plan to DXF
+# Improvisor
 
 Import a PDF floor plan, set the scale, trace the boundary, place rooms with
 Auto Room, add windows and doors, and export an AutoCAD DXF (R12) for

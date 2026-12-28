@@ -15,10 +15,10 @@ export const DRAW_VERSION = 1;
 export const DRAW_EXTENSION = '.ccdraw';
 
 const PICKER_TYPES = [
-  { description: 'Plan to DXF drawing', accept: { 'application/json': [DRAW_EXTENSION] } },
+  { description: 'Improvisor drawing', accept: { 'application/json': [DRAW_EXTENSION] } },
 ];
 
-const NOT_A_DRAWING = 'This file is not a Plan to DXF drawing (.ccdraw).';
+const NOT_A_DRAWING = 'This file is not a Improvisor drawing (.ccdraw).';
 const GEOMETRY_ERROR = 'This drawing contains geometry outside the supported limits and cannot be opened.';
 
 // Limits for geometry read from a file, far above any real drawing, so a
@@ -126,7 +126,7 @@ export async function parseDrawing(text) {
   try { data = JSON.parse(text); } catch { throw new Error(NOT_A_DRAWING); }
   if (data?._format !== DRAW_FORMAT || !isObj(data.drawing)) throw new Error(NOT_A_DRAWING);
   if (Number(data._version) > DRAW_VERSION) {
-    throw new Error('This drawing was saved by a newer version of Plan to DXF. Reload the page to update, then open it again.');
+    throw new Error('This drawing was saved by a newer version of Improvisor. Reload the page to update, then open it again.');
   }
   const d = data.drawing;
   validateDrawing(d);

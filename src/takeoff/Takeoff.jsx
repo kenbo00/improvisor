@@ -3094,7 +3094,7 @@ export default function Takeoff() {
   // A drawing with no weather station (an older file, say) can't have loads:
   // ask for the project details as soon as it's open.
   useEffect(() => {
-    // Plan to DXF needs no weather station: never prompt.
+    // Improvisor needs no weather station: never prompt.
     void startScreen; void projectDialog; void designLocation; void skipWeatherPrompt;
   }, [startScreen, projectDialog, designLocation, skipWeatherPrompt]);
   // (Opening, reopening or creating a drawing turns the prompt back on.)
@@ -3342,7 +3342,7 @@ export default function Takeoff() {
   return (
     <div className="relative w-full px-4 py-2 space-y-2">
       {/* Full page width, so the canvas gets all the room the screen has. */}
-      <h1 className="sr-only">Plan to DXF</h1>
+      <h1 className="sr-only">Improvisor</h1>
       <input ref={pdfInputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" className="hidden" onChange={onStartPdf} />
 
 
@@ -3352,7 +3352,7 @@ export default function Takeoff() {
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
             <div className="mb-3 flex items-center justify-between">
-              <div className="text-base font-semibold">Plan to DXF</div>
+              <div className="text-base font-semibold">Improvisor</div>
               <button
                 type="button"
                 onClick={cancelStartScreen}
