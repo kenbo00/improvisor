@@ -10,6 +10,7 @@ import { History, FilePlus, FolderOpen, X, Calculator } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import DrawToolbar from '@/components/draw/DrawToolbar';
+import { TAGLINE } from '@/components/draw/About';
 import DrawCanvas from '@/components/draw/DrawCanvas';
 import LayerManager from '@/components/draw/LayerManager';
 import WallAngleDialog from '@/components/draw/WallAngleDialog';
@@ -3352,7 +3353,10 @@ export default function Takeoff() {
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
             <div className="mb-3 flex items-center justify-between">
-              <div className="text-base font-semibold">Improvisor</div>
+              <div>
+                <div className="text-base font-semibold">Improvisor</div>
+                <div className="text-xs text-muted-foreground">{TAGLINE}</div>
+              </div>
               <button
                 type="button"
                 onClick={cancelStartScreen}

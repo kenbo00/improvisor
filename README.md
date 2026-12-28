@@ -13,3 +13,7 @@ entirely in the browser.
 
 `dist/` can be hosted on any static host (Netlify, GitHub Pages, S3, an
 internal web server).
+
+---
+
+AutoCAD and DXF are trademarks of Autodesk, Inc. Wrightsoft is a trademark of its owner. Improvisor is not affiliated with, sponsored by or endorsed by Autodesk or Wrightsoft.
