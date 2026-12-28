@@ -13,7 +13,7 @@
 //   WINDOWS  each window: a line along the wall plus a tick at each end
 //   DOORS    each door or glass door, the same way
 //   OPENINGS doorways with no door
-//   ROOMS    room names and areas
+//   ROOMS    room names
 //   FRAME    two half-inch marks just past the bottom-left and top-right
 //            corners: Wrightsoft drops lines lying on the outer edge of
 //            what it reads, so the marks make that edge, clear of the walls
@@ -126,15 +126,12 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
         text(layer, c[0] - uy * side, c[1] + ux * side, 4, label, Math.round(rot * 100) / 100);
       }
     });
-    // Name and area at the middle of the room's box.
+    // Its name at the middle of the room's box.
     const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
     const span = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
     const h = Math.max(4, Math.min(9, span / 12)); // text 4" to 9" tall
-    let area = 0;
-    P.forEach((A, i) => { const B = P[(i + 1) % P.length]; area += A[0] * B[1] - B[0] * A[1]; });
-    text('ROOMS', cx, cy - h * 0.7, h, r.label || 'Room');
-    text('ROOMS', cx, cy + h * 0.7, h * 0.7, `${Math.round(Math.abs(area) / 2 / 144)} sq ft`);
+    text('ROOMS', cx, cy, h, r.label || 'Room');
   }
   // The boundary: each side, less the stretches a room wall already draws.
   let boundaryCount = 0;
