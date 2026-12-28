@@ -1,0 +1,7 @@
+# Netlify: a static site, built from this repo. No functions, no server.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
