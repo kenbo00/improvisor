@@ -100,7 +100,7 @@ const HELP = {
   ],
   edit: [
     ['Edit Points', 'Drag a room\'s corners or walls.'],
-    ['Combine', 'Ctrl+click touching rooms to select them, then merge them into one.'],
+    ['Combine', 'Click a room, Ctrl+click the rooms beside it, then Combine: they become one room and the walls between them go. Works on any shape, including rooms from Auto Room. Undo splits them again.'],
     ['Subtract', 'Ctrl+click rooms; the later ones are cut out of the first.'],
     ['Edit Angle', 'Click the wall that stays put, then the wall it meets at the corner, and type the angle inside the room (135° for a bay corner). The second wall turns about the corner and keeps its length.'],
   ],
@@ -252,7 +252,7 @@ export default function ToolCard(p) {
         <>
           <Grid>
             <Tile icon={EditPointsIcon} label="Edit Points" active={mode === 'edit-points'} disabled={!hasRooms} onClick={() => pickMode('edit-points')} title="Drag a room's corners or walls" />
-            <Tile icon={Layers} label={`Combine${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canCombine} onClick={onCombine} title="Merge the selected touching rooms into one" />
+            <Tile icon={Layers} label={`Combine${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canCombine} onClick={onCombine} title="Join the selected rooms that share walls into one room (Ctrl+click to pick several)" />
             <Tile icon={Minus} label={`Subtract${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canSubtract} onClick={onSubtract} title="Cut the selected rooms out of the first one" />
             <Tile icon={TriangleRight} label="Edit Angle" active={mode === 'angle-edit'} disabled={!hasRooms} onClick={() => pickMode('angle-edit')} title="Click two walls that meet at a corner, then type the angle between them" />
           </Grid>

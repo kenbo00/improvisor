@@ -19,7 +19,7 @@ import { interiorAngle, setCornerAngle } from '@/lib/cornerAngle';
 import OpeningEditDialog from '@/components/draw/OpeningEditDialog';
 import OpeningContextMenu from '@/components/draw/OpeningContextMenu';
 import { getOutlinePoints } from '@/components/draw/unionOutline';
-import { subtractAll, cleanPolygon, polygonArea, roomPolygons, snapEdgesToWalls } from '@/lib/polygonOps';
+import { subtractAll, cleanPolygon, joinTouching, polygonArea, roomPolygons, snapEdgesToWalls } from '@/lib/polygonOps';
 import SimpleModal from '@/components/draw/SimpleModal';
 
 import ToolCard from '@/components/draw/ToolCard';
@@ -1575,9 +1575,11 @@ export default function Takeoff() {
   // belongs to another room (the room that was cut out), on that room's wall.
   // Never doubled up: if that room already has one there, it's dropped. Ones
   // whose spot is on no wall at all are left as they were.
-  // `changed`: [{ roomId, oldPts }]; `nextRooms`: every room after the change.
+  // `changed`: [{ roomId, oldPts, floorId? }] (floorId: for a room that's gone);
+  // `nextRooms`: every room after the change.
   const reanchorOpenings = (ops, changed, nextRooms) => {
     const oldById = new Map(changed.map((c) => [c.roomId, c.oldPts]));
+    const floorById = new Map(changed.map((c) => [c.roomId, c.floorId]));
     const EPS = 0.05;
     const onEdge = (P, ux, uy, A, B) => {
       const dx = B.col - A.col, dy = B.row - A.row, L = Math.hypot(dx, dy);
@@ -1611,8 +1613,9 @@ export default function Takeoff() {
       let hit = own && findOn(own, P, ux, uy);
       let roomId = o.roomId;
       if (!hit) {
+        const floorId = own?.floorId ?? floorById.get(o.roomId);
         for (const r of nextRooms) {
-          if (r.id === o.roomId || (own && r.floorId !== own.floorId)) continue;
+          if (r.id === o.roomId || (floorId && r.floorId !== floorId)) continue;
           const h = findOn(r, P, ux, uy);
           if (h) { hit = h; roomId = r.id; break; }
         }
@@ -2127,35 +2130,39 @@ export default function Takeoff() {
 
   // Merge every selected room (single selection + Ctrl-built multi-selection)
   // into one room spanning their shared bounding box.
+  // Combine: join the selected rooms (side by side, sharing walls) into one
+  // room whose outline is theirs together, with the walls between them gone.
+  // Works on any room shape. The joined room takes the first room's name and
+  // settings; windows and doors on its outside walls move onto it, and doors
+  // or openings on the walls that disappear go with them. One Undo step.
   const combineRooms = () => {
     const ids = Array.from(new Set([selectedRoomId, ...selectedRoomIds].filter(Boolean)));
-    const selected = rooms.filter((r) => ids.includes(r.id));
+    const selected = ids.map((id) => rooms.find((r) => r.id === id)).filter(Boolean);
     if (selected.length < 2) return;
-    // Combine merges the selected rooms into ONE room whose shape is the union
-    // of their rectangles (stored in `parts`). It has a single label, moves as
-    // one unit, and renders as a single outline with no internal edges.
-    const parts = selected.flatMap((r) =>
-      (r.parts && r.parts.length ? r.parts : [{ col: r.col, row: r.row, w: r.w, h: r.h }])
-    );
-    const minCol = Math.min(...parts.map((p) => p.col));
-    const minRow = Math.min(...parts.map((p) => p.row));
-    const maxCol = Math.max(...parts.map((p) => p.col + p.w));
-    const maxRow = Math.max(...parts.map((p) => p.row + p.h));
+    const outline = joinTouching(selected.map((r) => getOutlinePoints(r)));
+    if (!outline || outline.length < 3) {
+      toast({ title: 'Those rooms can\u2019t be combined', description: 'Pick rooms that sit side by side and share walls, with no gap, overlap or hole between them.' });
+      return;
+    }
+    const cols = outline.map((q) => q.col), rws = outline.map((q) => q.row);
+    const minCol = Math.min(...cols), minRow = Math.min(...rws);
     commit();
-    // The merged room keeps the first room's name and settings.
     const first = selected[0];
     const newRoom = {
       ...first,
-      polyPts: undefined,
       id: `room-${roomSeq++}`,
-      col: minCol, row: minRow, w: maxCol - minCol, h: maxRow - minRow,
+      col: minCol, row: minRow, w: Math.max(...cols) - minCol, h: Math.max(...rws) - minRow,
+      polyPts: outline,
+      parts: undefined,
       label: first.label || `Room ${rooms.length - selected.length + 1}`,
-      parts,
-      dimWOffset: selected[0].dimWOffset ?? -1.5,
-      dimHOffset: selected[0].dimHOffset ?? -1.5,
-      floorId: selected[0].floorId ?? activeFloorId,
+      floorId: first.floorId ?? activeFloorId,
     };
-    setRooms((prev) => [...prev.filter((r) => !ids.includes(r.id)), newRoom]);
+    const nextRooms = [...rooms.filter((r) => !ids.includes(r.id)), newRoom];
+    setRooms(nextRooms);
+    // Each old room's windows and doors find the joined room's wall that runs
+    // through their spot; ones on a wall that's gone (between the rooms) go.
+    const changed = selected.map((r) => ({ roomId: r.id, floorId: r.floorId, oldPts: roomWallPts(r) || getOutlinePoints(r) }));
+    setOpenings((prev) => reanchorOpenings(prev, changed, nextRooms).filter((o) => !ids.includes(o.roomId)));
     setSelectedRoomId(newRoom.id);
     setSelectedRoomIds([]);
   };
@@ -2706,6 +2713,12 @@ export default function Takeoff() {
       const hasPlan = !!underlays[activeFloorId]?.src;
       setDrawTarget(hasPlan ? 'auto' : 'room');
       setMode(hasPlan ? 'draw' : 'select');
+    }
+    // Edit: back to Select (keeping what's selected), so Ctrl+click picks
+    // more rooms for Combine or Subtract.
+    if (id === 'edit') {
+      setActiveOpening(null);
+      setMode('select');
     }
   };
   const [fileName, setFileName] = useState(null);

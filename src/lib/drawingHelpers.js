@@ -1,6 +1,8 @@
 // Pure geometry and grid-setting helpers used by the drawing page. None of
 // these hold state; they work on the room, dimension and polygon shapes used
 // across the drawing.
+import { getOutlinePoints } from '@/components/draw/unionOutline';
+import { wallsTouch } from '@/lib/polygonOps';
 
 // Collect a room's horizontal-edge rows and vertical-edge cols (handles both
 // plain and combined/parts rooms) so dimensions anchored to those edges can
@@ -113,35 +115,11 @@ export const reanchorDimensions = (dims, roomId, newPolyPts) => dims.map((d) => 
   return d;
 });
 
-// Axis-aligned rectangles for a room: parts-based rooms use their parts;
-// plain and polygon rooms use their bounding box.
-const roomRects = (r) => {
-  if (Array.isArray(r.parts) && r.parts.length) return r.parts.map((p) => ({ col: p.col, row: p.row, w: p.w, h: p.h }));
-  return [{ col: r.col, row: r.row, w: r.w, h: r.h }];
-};
-
-// Two axis-aligned rects share a wall when an edge of one coincides with an
-// edge of the other over a non-zero span (vertical or horizontal).
-export const rectsShareWall = (a, b) => {
-  const vTouch = Math.abs((a.col + a.w) - b.col) < 0.001 || Math.abs((b.col + b.w) - a.col) < 0.001;
-  const hTouch = Math.abs((a.row + a.h) - b.row) < 0.001 || Math.abs((b.row + b.h) - a.row) < 0.001;
-  if (vTouch) {
-    const top = Math.max(a.row, b.row);
-    const bot = Math.min(a.row + a.h, b.row + b.h);
-    if (bot - top > 0.001) return true;
-  }
-  if (hTouch) {
-    const left = Math.max(a.col, b.col);
-    const right = Math.min(a.col + a.w, b.col + b.w);
-    if (right - left > 0.001) return true;
-  }
-  return false;
-};
-
-// Two rooms share a wall if any of their rectangles share a wall.
+// Two rooms share a wall when a stretch of one's outline runs along the
+// other's (any shape: rectangles, joined parts or polygons from Auto Room).
 export const roomsShareWall = (a, b) => {
-  const ra = roomRects(a), rb = roomRects(b);
-  return ra.some((x) => rb.some((y) => rectsShareWall(x, y)));
+  const pa = getOutlinePoints(a), pb = getOutlinePoints(b);
+  return !!(pa?.length >= 3 && pb?.length >= 3 && wallsTouch(pa, pb));
 };
 
 // The selected rooms may be combined only if they form one connected group

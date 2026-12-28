@@ -462,3 +462,96 @@ function snapEdgesWhole(pts, targets, maxD) {
   if (clean.length < 3 || polygonArea(clean) < polygonArea(pts) * 0.5) return pts;
   return clean;
 }
+
+// ── Combine: joining rooms that share walls ─────────────────────────────────
+
+// Points closer than this (in grid cells) are the same point when rooms are
+// joined; rooms drawn against each other line up to well within it.
+const JOIN_TOL = 1e-3;
+// A point as a map key, to JOIN_TOL.
+const joinKey = (p) => `${Math.round(p.col / JOIN_TOL)},${Math.round(p.row / JOIN_TOL)}`;
+
+/**
+ * Whether two outlines share a stretch of wall (some edge of one lies along
+ * an edge of the other for more than minLen cells), as two rooms side by side
+ * do. Corners merely touching don't count.
+ */
+export function wallsTouch(A, B, minLen = 0.01) {
+  for (let i = 0; i < A.length; i++) {
+    const a = A[i], b = A[(i + 1) % A.length];
+    const dx = b.col - a.col, dy = b.row - a.row, L = Math.hypot(dx, dy);
+    if (L < JOIN_TOL) continue;
+    const ux = dx / L, uy = dy / L;
+    for (let j = 0; j < B.length; j++) {
+      const c = B[j], d = B[(j + 1) % B.length];
+      // Both ends of c–d on the line through a–b?
+      const offC = Math.abs((c.col - a.col) * uy - (c.row - a.row) * ux);
+      const offD = Math.abs((d.col - a.col) * uy - (d.row - a.row) * ux);
+      if (offC > JOIN_TOL || offD > JOIN_TOL) continue;
+      const tc = (c.col - a.col) * ux + (c.row - a.row) * uy, td = (d.col - a.col) * ux + (d.row - a.row) * uy;
+      const overlap = Math.min(L, Math.max(tc, td)) - Math.max(0, Math.min(tc, td));
+      if (overlap > minLen) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Join outlines that sit side by side (sharing walls, not overlapping) into
+ * one outline: the walls they share disappear and the rest are linked into a
+ * single loop. Returns the joined points, or null when the outlines overlap,
+ * don't all connect, or would leave a hole or a pinch (two rooms meeting at
+ * just a corner).
+ */
+export function joinTouching(polys) {
+  const shapes = (polys || []).filter((p) => Array.isArray(p) && p.length >= 3).map((p) => orient(p, true));
+  if (shapes.length < 2) return shapes[0] ? cleanPolygon(shapes[0]) : null;
+  const allPts = shapes.flat();
+  // Every edge, cut wherever another outline's corner lies on it, so shared
+  // stretches become matching pieces.
+  const pieces = [];
+  shapes.forEach((pts, si) => {
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      const dx = b.col - a.col, dy = b.row - a.row, L2 = dx * dx + dy * dy;
+      if (L2 < JOIN_TOL * JOIN_TOL) continue;
+      const ts = [0, 1];
+      for (const p of allPts) {
+        const t = ((p.col - a.col) * dx + (p.row - a.row) * dy) / L2;
+        if (t > 1e-6 && t < 1 - 1e-6 && distToSeg(p, a, b) < JOIN_TOL) ts.push(t);
+      }
+      ts.sort((m, n) => m - n);
+      for (let k = 0; k + 1 < ts.length; k++) {
+        const p = { col: a.col + dx * ts[k], row: a.row + dy * ts[k] };
+        const q = { col: a.col + dx * ts[k + 1], row: a.row + dy * ts[k + 1] };
+        if (joinKey(p) !== joinKey(q)) pieces.push({ a: p, b: q, ka: joinKey(p), kb: joinKey(q), si });
+      }
+    }
+  });
+  // A piece run the other way by another outline is a shared wall: both go.
+  // The same piece run the same way by two outlines means they overlap.
+  const byKey = new Map();
+  for (const pc of pieces) {
+    const k = `${pc.ka}>${pc.kb}`;
+    if (byKey.has(k) && byKey.get(k).si !== pc.si) return null;
+    byKey.set(k, pc);
+  }
+  const kept = pieces.filter((pc) => !byKey.has(`${pc.kb}>${pc.ka}`));
+  if (kept.length === pieces.length) return null; // nothing shared: not touching
+  // Link what's left into loops; exactly one loop, using every piece, is a
+  // single room with no hole.
+  const next = new Map();
+  for (const pc of kept) {
+    if (next.has(pc.ka)) return null; // two walls leave one corner: a pinch
+    next.set(pc.ka, pc);
+  }
+  const out = [];
+  let pc = kept[0];
+  for (let n = 0; n < kept.length; n++) {
+    out.push(pc.a);
+    pc = next.get(pc.kb);
+    if (!pc) return null;
+    if (pc === kept[0]) return n === kept.length - 1 ? cleanPolygon(out) : null;
+  }
+  return null;
+}
