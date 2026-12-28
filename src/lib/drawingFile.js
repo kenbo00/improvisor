@@ -1,5 +1,5 @@
 /**
- * drawingFile — the CC Draw project file (.ccdraw) and crash recovery.
+ * drawingFile — the Improvisor drawing file (.ccdraw) and crash recovery.
  *
  * A drawing is saved to a file on the user's computer: where the browser
  * offers a save dialog the user picks the folder and later saves write back to
@@ -18,7 +18,7 @@ const PICKER_TYPES = [
   { description: 'Improvisor drawing', accept: { 'application/json': [DRAW_EXTENSION] } },
 ];
 
-const NOT_A_DRAWING = 'This file is not a Improvisor drawing (.ccdraw).';
+const NOT_A_DRAWING = 'This file is not an Improvisor drawing (.ccdraw).';
 const GEOMETRY_ERROR = 'This drawing contains geometry outside the supported limits and cannot be opened.';
 
 // Limits for geometry read from a file, far above any real drawing, so a
@@ -27,6 +27,12 @@ const MAX_ITEMS = 5000;
 const MAX_POINTS = 2000;
 const MAX_COORD = 5000;
 const MAX_GRID = 1000;
+// The largest drawing file read (plan images are embedded, so files can be
+// tens of MB); and the longest name or label kept.
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
+const MAX_TEXT = 200;
+// Embedded plan images: only these picture types are loaded back.
+const IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp);base64,/;
 
 // Value checks for validating an opened file.
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
@@ -34,6 +40,10 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) 
 const isOptNum = (v) => v === undefined || v === null || isNum(v);
 // A plain object.
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+// A short string, or missing.
+const isOptText = (v) => v === undefined || v === null || (typeof v === 'string' && v.length <= MAX_TEXT);
+// A plain { col, row } point.
+const isPt = (p) => isObj(p) && isNum(p.col) && isNum(p.row);
 
 // Reject a file whose geometry is malformed or absurdly large before any of it
 // is loaded (a hand-edited or hostile file can't break the page).
@@ -44,6 +54,7 @@ function validateDrawing(d) {
   for (const room of d.rooms || []) {
     if (!isObj(room)) throw new Error(GEOMETRY_ERROR);
     for (const k of ['col', 'row', 'w', 'h']) if (!isOptNum(room[k])) throw new Error(GEOMETRY_ERROR);
+    if (!isOptText(room.label) || !isOptText(room.id)) throw new Error(GEOMETRY_ERROR);
     for (const list of [room.polyPts, room.parts]) {
       if (list == null) continue;
       if (!Array.isArray(list) || list.length > MAX_POINTS) throw new Error(GEOMETRY_ERROR);
@@ -51,6 +62,27 @@ function validateDrawing(d) {
         if (!isObj(p) || !isNum(p.col) || !isNum(p.row) || !isOptNum(p.w) || !isOptNum(p.h)) throw new Error(GEOMETRY_ERROR);
       }
     }
+  }
+  // Windows and doors: a wall number, a place along it (0–1) and a size.
+  for (const o of d.openings || []) {
+    if (!isObj(o) || !isOptText(o.id) || !isOptText(o.roomId) || !isOptText(o.type)) throw new Error(GEOMETRY_ERROR);
+    for (const k of ['wallIdx', 't', 'width', 'height']) if (!isOptNum(o[k])) throw new Error(GEOMETRY_ERROR);
+  }
+  // Dimensions: two ends; angle dimensions: three points (or a room corner).
+  for (const dim of d.dimensions || []) {
+    if (!isObj(dim)) throw new Error(GEOMETRY_ERROR);
+    for (const k of ['x1', 'y1', 'x2', 'y2']) if (!isOptNum(dim[k])) throw new Error(GEOMETRY_ERROR);
+  }
+  for (const a of d.angleDimensions || []) {
+    if (!isObj(a) || !isOptNum(a.vertexIdx) || !isOptNum(a.r)) throw new Error(GEOMETRY_ERROR);
+    for (const k of ['v', 'a', 'b']) if (a[k] != null && !isPt(a[k])) throw new Error(GEOMETRY_ERROR);
+  }
+  for (const f of d.floors || []) {
+    if (!isObj(f) || !isOptText(f.id) || !isOptText(f.name) || !isOptText(f.color)) throw new Error(GEOMETRY_ERROR);
+  }
+  if (d.project != null) {
+    if (!isObj(d.project)) throw new Error(GEOMETRY_ERROR);
+    for (const v of Object.values(d.project)) if (!isOptText(v)) throw new Error(GEOMETRY_ERROR);
   }
   if (d.floorBoundaries != null) {
     if (!isObj(d.floorBoundaries)) throw new Error(GEOMETRY_ERROR);
@@ -60,7 +92,7 @@ function validateDrawing(d) {
       if (!Array.isArray(polys) || polys.length > MAX_ITEMS) throw new Error(GEOMETRY_ERROR);
       for (const pts of polys) {
         if (!Array.isArray(pts) || pts.length > MAX_POINTS) throw new Error(GEOMETRY_ERROR);
-        for (const p of pts) if (!isObj(p) || !isNum(p.col) || !isNum(p.row)) throw new Error(GEOMETRY_ERROR);
+        for (const p of pts) if (!isPt(p)) throw new Error(GEOMETRY_ERROR);
       }
     }
   }
@@ -92,8 +124,16 @@ const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
   r.readAsDataURL(blob);
 });
 
-// Turn a data: URL (an embedded plan image) back into a Blob.
-const dataUrlToBlob = async (dataUrl) => (await fetch(dataUrl)).blob();
+// Turn a base64 data: URL (an embedded plan image) back into a Blob, without a
+// network request (so the page's security policy can forbid data: fetches).
+const dataUrlToBlob = (dataUrl) => {
+  const comma = dataUrl.indexOf(',');
+  const type = dataUrl.slice(5, dataUrl.indexOf(';'));
+  const bin = atob(dataUrl.slice(comma + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+};
 
 // Underlay fields that describe placement and look, without the image itself.
 const UNDERLAY_FIELDS = ['name', 'widthPx', 'heightPx', 'page', 'pageCount', 'ptsPerPx', 'ftPerPx', 'xFt', 'yFt', 'opacity', 'visible', 'calibrated'];
@@ -101,6 +141,12 @@ const UNDERLAY_FIELDS = ['name', 'widthPx', 'heightPx', 'page', 'pageCount', 'pt
 const pickUnderlay = (u) => Object.fromEntries(UNDERLAY_FIELDS.filter((k) => u[k] !== undefined).map((k) => [k, u[k]]));
 
 // ── Serialize / parse ───────────────────────────────────────────────────────
+
+/** The text of a picked .ccdraw file, refusing one too large to be a drawing. */
+export async function readDrawingText(file) {
+  if (file?.size > MAX_FILE_BYTES) throw new Error('This file is too large to be an Improvisor drawing.');
+  return file.text();
+}
 
 /**
  * Build the file text. `state` is the drawing snapshot from the page;
@@ -122,6 +168,7 @@ export async function serializeDrawing(state) {
 
 /** Parse file text into a drawing snapshot; underlay images come back as Blobs. */
 export async function parseDrawing(text) {
+  if (typeof text !== 'string' || text.length > MAX_FILE_BYTES) throw new Error(NOT_A_DRAWING);
   let data;
   try { data = JSON.parse(text); } catch { throw new Error(NOT_A_DRAWING); }
   if (data?._format !== DRAW_FORMAT || !isObj(data.drawing)) throw new Error(NOT_A_DRAWING);
@@ -132,9 +179,9 @@ export async function parseDrawing(text) {
   validateDrawing(d);
   const underlays = {};
   for (const [floorId, u] of Object.entries(isObj(d.underlays) ? d.underlays : {})) {
-    if (!isObj(u) || typeof u.image !== 'string' || !u.image.startsWith('data:image/')) continue;
+    if (!isObj(u) || typeof u.image !== 'string' || !IMAGE_DATA_URL.test(u.image)) continue;
     try {
-      underlays[floorId] = { ...pickUnderlay(u), blob: await dataUrlToBlob(u.image) };
+      underlays[floorId] = { ...pickUnderlay(u), blob: dataUrlToBlob(u.image) };
     } catch { /* a damaged image is dropped; the drawing still opens */ }
   }
   return { drawing: { ...d, underlays: undefined }, underlays, savedAt: data._saved_at || null };
@@ -209,7 +256,7 @@ export async function pickDrawingToOpen() {
 // in the file), so two tabs or two drawings never overwrite each other. Each
 // copy also records the file it came from and whether it has changes that were
 // never saved to that file.
-const DB_NAME = 'ccdraw-recovery';
+const DB_NAME = 'improvisor-recovery';
 const STORE = 'drafts';
 // Key used by older versions, which kept a single copy.
 const LEGACY_KEY = 'current';
@@ -312,7 +359,7 @@ export async function readDrawingFromHandle(handle) {
       if (!ok) return null;
     }
     const file = await handle.getFile();
-    return { ...(await parseDrawing(await file.text())), fileName: file.name };
+    return { ...(await parseDrawing(await readDrawingText(file))), fileName: file.name };
   } catch { return null; }
 }
 
@@ -320,10 +367,12 @@ export async function readDrawingFromHandle(handle) {
 
 // The last few drawing files saved or opened in this browser, with the file
 // handle where the browser gives one, so the start screen can reopen them.
-const RECENT_DB = 'plandxf-recent';
+const RECENT_DB = 'improvisor-recent';
 const RECENT_STORE = 'files';
 const MAX_RECENT = 5;
 
+// The recent-files database (file names and, where the browser allows,
+// handles to reopen them without a picker).
 function openRecentDb() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB unavailable')); return; }
@@ -333,6 +382,7 @@ function openRecentDb() {
     req.onerror = () => reject(req.error);
   });
 }
+// Run one request on the recent-files store and resolve its result.
 function recentTx(mode, run) {
   return openRecentDb().then((db) => new Promise((resolve, reject) => {
     const t = db.transaction(RECENT_STORE, mode);

@@ -1,3 +1,5 @@
+// DrawCanvas: The drawing canvas (SVG): grid, plan picture, rooms, openings, dimensions,
+// boundary, and every pointer tool. The biggest component in the app.
 import { moveSpeedFactor } from '@/lib/moveSpeed';
 import { getAngleStep } from '@/lib/angleSnap';
 import { getGridOpacity, onGridOpacityChange } from '@/lib/gridOpacity';
@@ -66,6 +68,10 @@ const DIM_ARROW_HALF = 15;
 const DIM_COLOR = '#1e293b';
 
 
+// The drawing canvas: an SVG grid with the plan picture, rooms, windows and
+// doors, dimensions and the boundary, and every pointer tool (draw, select,
+// stretch, measure, calibrate). It holds only the gesture in progress; the
+// drawing itself lives in the page (Takeoff) and changes through the on* props.
 export default function DrawCanvas({
   rooms, mode, selectedRoomId, selectedRoomIds, onToggleRoom,
   onAddRoom, onSelectRoom, onSelectRooms,
@@ -183,6 +189,7 @@ export default function DrawCanvas({
   // Corner handle under the pointer: { roomId, col, row } shows the room's size
   // beside it, or null.
   const [hoverCorner, setHoverCorner] = useState(null);
+  // Props for a corner handle: hovering shows the room's size beside it.
   const cornerHover = (room, col, row) => ({
     'data-corner-handle': 'true',
     onPointerEnter: () => setHoverCorner({ roomId: room.id, col, row }),
@@ -609,6 +616,7 @@ export default function DrawCanvas({
   // 45, 60, 75...) locks to it, its length to the inch. Alt: no snapping.
   // Shift: straight across or up and down only.
   const ANGLE_SNAP_DEG = 15, ANGLE_PULL_DEG = 5;
+  // Where the next corner of Wall by Wall goes for pointer event e.
   const wallPoint = (e) => {
     const sp = smartSnap(e);
     const last = wallPts[wallPts.length - 1];
@@ -1168,6 +1176,7 @@ export default function DrawCanvas({
     if (!(allSel.has(hit.id) && allSel.size > 1)) onSelectRoom(hit.id);
     onRoomContextMenu?.(hit, e);
   };
+  // Runs before any element's own pointer-down handler.
   const onSvgPointerDownCapture = (e) => {
     // A fresh press: forget an earlier dimension press whose click never came
     // (after dragging a dimension or its end there is no click to clear it),
@@ -1872,6 +1881,8 @@ export default function DrawCanvas({
   // Edit angle: two walls of one room that share a corner. The second one
   // turns about that corner; the page asks for the angle.
   const near = (p, q) => Math.hypot(p.col - q.col, p.row - q.row) < 1e-3;
+  // Edit angle: first click picks a wall, a second wall sharing a corner with
+  // it opens the angle box (onPickCorner).
   const onAngleWallClick = (seg) => {
     const first = anglePick;
     if (!first || first.roomId !== seg.roomId || (near(first.a, seg.a) && near(first.b, seg.b))) { setAnglePick(seg); return; }
@@ -1882,6 +1893,8 @@ export default function DrawCanvas({
     onPickCorner?.({ roomId: seg.roomId, shared, fixedFar: far(first), movingFar: far(seg) });
     setAnglePick(null);
   };
+  // Click on a wall while measuring: start or finish a dimension at the
+  // wall's nearer end.
   const onWallClick = (seg, e) => {
     const { col, row } = toGridFloat(e);
     const da = Math.hypot(col - seg.a.col, row - seg.a.row);
@@ -2008,6 +2021,7 @@ export default function DrawCanvas({
   const outsideWalls = activeOpening ? wallTargets(activeOpening) : [];
   // While a loose window/door is dragged, the walls it can go on.
   const dragKind = looseDrag?.type || openingDrag?.type || null;
+  // Recomputed only when a drag starts or the rooms change, not per move.
   const looseTargets = useMemo(
     () => (dragKind ? wallTargets(dragKind).filter((sg) => !activeFloorId || !sg.room.floorId || sg.room.floorId === activeFloorId) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps

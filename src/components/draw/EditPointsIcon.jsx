@@ -1,3 +1,4 @@
+// EditPointsIcon: Icon for the Edit Points tool.
 import React from 'react';
 
 /**

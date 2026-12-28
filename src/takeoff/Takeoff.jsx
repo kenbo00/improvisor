@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import CanvasScroller from '@/components/draw/CanvasScroller';
 import PlanQuickActions from '@/components/draw/PlanQuickActions';
-import { History, FilePlus, FolderOpen, X, Calculator } from 'lucide-react';
+import { History, FilePlus, FolderOpen, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
 import DrawToolbar from '@/components/draw/DrawToolbar';
@@ -27,12 +27,12 @@ import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
 import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText } from '@/lib/autoRooms';
 import { pointInPoly } from '@/components/draw/roomGeometry';
-import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
-import { serializeDrawing, parseDrawing, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
+import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, fmtFeet } from '@/lib/planUnderlay';
+import { serializeDrawing, parseDrawing, readDrawingText, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
 import { FLOOR_COLOR_PALETTE } from '@/components/draw/FloorColorPicker';
 import { buildFloorDxf, dxfOrigin } from '@/lib/dxfExport';
 import { roomFootprintAreaFt } from '@/lib/geometry';
-import { roomEdges, moveDimWithRoom, moveDimWithResize, reanchorDimensions, selectedRoomsConnected, simplifyCollinearPts, gridSettingsKey, loadGridSettings, stairRun } from '@/lib/ccDrawHelpers';
+import { roomEdges, moveDimWithRoom, moveDimWithResize, reanchorDimensions, selectedRoomsConnected, simplifyCollinearPts, gridSettingsKey, loadGridSettings, stairRun } from '@/lib/drawingHelpers';
 
 let roomSeq = 1;
 let dimSeq = 1;
@@ -46,15 +46,16 @@ let floorSeq = 1;
 // A drawing's job details: name, customer and the job's address (street,
 // city, state, ZIP).
 const PROJECT_KEYS = ['name', 'customer', 'address', 'city', 'state', 'zip'];
+// The job details from a form or file, every field a string (missing ones blank).
 const projectFields = (p = {}) => Object.fromEntries(PROJECT_KEYS.map((k) => [k, p?.[k] || '']));
 
-// The construction class most rooms of an older drawing use (before the
-// house-wide setting existed).
 // A closed loop among dimensions that join end to end: { pts, ids } (the
 // corner points in order and the dimensions in the loop), or null.
 function findDimLoop(dims) {
+  // Points within a thousandth of a cell count as the same corner.
   const key = (c, r) => `${Math.round(c * 1000)},${Math.round(r * 1000)}`;
   const nodes = new Map();
+  // One node per corner; each dimension adds an edge between its two ends.
   const addNode = (c, r) => {
     const k = key(c, r);
     if (!nodes.has(k)) nodes.set(k, { pt: { col: c, row: r }, edges: [] });
@@ -106,6 +107,16 @@ function findDimLoop(dims) {
 // still stops them).
 const ROOMS_STOP_ROOMS = false;
 
+// Room fields from older drawings that this app doesn't use (equipment and
+// heat-loss settings): dropped when a drawing is opened.
+const OLD_ROOM_FIELDS = new Set([
+  'indoorUnits', 'indoorUnitId', 'indoorModel', 'infiltration', 'internal', 'indoorDesignTemp',
+  'conditionedBasement', 'unconditionedBasement', 'duct', 'ducts', 'zoneId', 'systemId',
+  'ceilingHeight', 'block', 'vaultRatio', 'vaultRise', 'vaultExtraWall',
+]);
+
+// The whole drawing page: holds every piece of the drawing in state and passes
+// it to the toolbar, the tool row, the canvas and the Floor Manager.
 export default function Takeoff() {
   const uid = 'guest';
   // Grid settings are a personal preference persisted per user, so each
@@ -138,7 +149,7 @@ export default function Takeoff() {
   // them ({ newId, hostIds }). "Don't ask again" is remembered per browser.
   const [subtractPrompt, setSubtractPrompt] = useState(null);
   const [autoSubtract, setAutoSubtract] = useState(() => {
-    try { return localStorage.getItem('ccdraw-auto-subtract') === '1'; } catch { return false; }
+    try { return localStorage.getItem('improvisor.autoSubtract') === '1'; } catch { return false; }
   });
   const [selectedAngleDimensionId, setSelectedAngleDimensionId] = useState(null);
   // Angles picked by a Select box (several at once).
@@ -171,18 +182,18 @@ export default function Takeoff() {
   const [roomInfo, setRoomInfo] = useState(() => {
     const all = { area: true };
     try {
-      const saved = JSON.parse(localStorage.getItem('plandxf.roomInfo') || 'null');
+      const saved = JSON.parse(localStorage.getItem('improvisor.roomInfo') || 'null');
       if (saved && typeof saved === 'object') return { ...all, area: saved.area !== false };
     } catch { /* storage unavailable */ }
     return all;
   });
-  useEffect(() => { try { localStorage.setItem('plandxf.roomInfo', JSON.stringify(roomInfo)); } catch { /* storage unavailable */ } }, [roomInfo]);
+  useEffect(() => { try { localStorage.setItem('improvisor.roomInfo', JSON.stringify(roomInfo)); } catch { /* storage unavailable */ } }, [roomInfo]);
   // The Floor Manager pinned on the right: shown unless hidden under View
   // (the canvas then takes its room). Remembered in this browser.
   const [floorPanel, setFloorPanel] = useState(() => {
-    try { return localStorage.getItem('ccdraw.floorPanel') !== 'off'; } catch { return true; }
+    try { return localStorage.getItem('improvisor.floorPanel') !== 'off'; } catch { return true; }
   });
-  useEffect(() => { try { localStorage.setItem('ccdraw.floorPanel', floorPanel ? 'on' : 'off'); } catch { /* storage unavailable */ } }, [floorPanel]);
+  useEffect(() => { try { localStorage.setItem('improvisor.floorPanel', floorPanel ? 'on' : 'off'); } catch { /* storage unavailable */ } }, [floorPanel]);
   // Active window/door opening type being placed (null = none). When set, the
   // canvas highlights exterior walls and drops an opening on click.
   const [activeOpening, setActiveOpening] = useState(null);
@@ -233,10 +244,10 @@ export default function Takeoff() {
   // details can still say which PDF the drawing came from.
   const [planLog, setPlanLog] = useState({});
   // Job timer: active minutes spent on this drawing (the tab showing and some
-  // mouse or key use in the last 2 minutes), from the first plan or room on,
-  // and the time when the first report was made. Saved with the drawing. A
+  // mouse or key use in the last 2 minutes), from the first plan or room on.
+  // Saved with the drawing. A
   // ref, not state, so its ticking doesn't redraw the page or mark it unsaved.
-  const jobTimeRef = useRef({ activeMs: 0, firstReportMs: null });
+  const jobTimeRef = useRef({ activeMs: 0 });
   const lastInputRef = useRef(Date.now());
   const jobStartedRef = useRef(false);
   const underlayFiles = useRef({});
@@ -278,7 +289,7 @@ export default function Takeoff() {
   useEffect(() => {
     if (mode === 'angle-measure') toast({ title: 'Angle', description: 'Click a line, then the line it meets, then click in the corner where you want the angle. Esc starts over.' });
     if (mode === 'angle-edit') toast({ title: 'Edit angle', description: 'Click a wall, then the wall it meets at the corner. The second wall turns to the angle you type.' });
-  }, [mode]);
+  }, [mode, toast]);
   // History stacks hold drawing snapshots for undo/redo.
   const [history, setHistory] = useState({ past: [], future: [] });
 
@@ -598,7 +609,8 @@ export default function Takeoff() {
     if (prev.left > 2 && leftoverSqFt <= 2 && onFloor.length && nothingRemoved && floorBoundaries[activeFloorId]?.length) {
       setAskRemoveBoundary(true);
     }
-  }, [leftoverSqFt, rooms, activeFloorId]);
+    // Runs when the rooms change, not when the boundary itself is edited.
+  }, [leftoverSqFt, rooms, activeFloorId]); // eslint-disable-line react-hooks/exhaustive-deps
   // Edges the drawing tools snap to: this floor's boundary and its rooms.
   const snapPolys = useMemo(() => [
     ...(floorBoundaries[activeFloorId] || []),
@@ -790,8 +802,6 @@ export default function Takeoff() {
     // The drawing tool stays on, for the next room, until another is chosen.
   };
 
-  // Any room drawn (on any floor).
-  const hasRooms = rooms.some((r) => !r.openToBelow);
 
   // Rename a room from its centered, click-to-edit label.
   const renameRoom = (roomId, newName) => {
@@ -1282,6 +1292,8 @@ export default function Takeoff() {
     prevGridCols.current = gridCols;
   }, [gridCols]);
   const lastShiftAt = useRef(0);
+  // Grow the canvas up or left: everything drawn (rooms, dimensions, boundary,
+  // plans) moves dC columns and dR rows down-right so there's room in front of it.
   const shiftCanvas = (dC, dR) => {
     if (!dC && !dR) return;
     // One shift at a time: moves arriving before the view has caught up
@@ -1331,6 +1343,7 @@ export default function Takeoff() {
   // their walls, and slides along them: returns the share of (dCol, dRow)
   // the rooms in ids can take. Rooms that already overlap keep that overlap.
   const outlineOfRoom = (r) => (Array.isArray(r.polyPts) && r.polyPts.length >= 3 ? r.polyPts : getOutlinePoints(r));
+  // (Off while ROOMS_STOP_ROOMS is false: the move is returned unchanged.)
   const limitMove = (ids, dCol, dRow) => {
     if (!ROOMS_STOP_ROOMS) return [dCol, dRow];
     const idSet = new Set(ids);
@@ -1379,6 +1392,8 @@ export default function Takeoff() {
     return Math.hypot(...a) >= Math.hypot(...b) ? a : b;
   };
 
+  // Move one room to a new top-left corner (col, row in cells), with its
+  // windows, doors and dimensions.
   const moveRoom = (roomId, col, row) => {
     // Pushed past the left or top edge: make room there first; the next
     // pointer move carries on from the shifted drawing.
@@ -1479,6 +1494,8 @@ export default function Takeoff() {
     if (!forward && !close(pts[(v - 1 + n) % n], movingFar)) return;
     setCornerEdit({ roomId, v, forward, angle: interiorAngle(pts, v) });
   };
+  // Edit angle: turn the corner picked (cornerEdit) to deg degrees, inside the
+  // room. The second wall picked swings about the corner and keeps its length.
   const applyCornerAngle = (deg) => {
     if (!cornerEdit) return;
     const room = roomsRef.current.find((r) => r.id === cornerEdit.roomId);
@@ -1497,6 +1514,8 @@ export default function Takeoff() {
     setDimensions((prev) => reanchorDimensions(prev, room.id, newPts));
   };
 
+  // Turn one wall of a polygon room to angleDeg (degrees from horizontal),
+  // keeping its first corner where it is.
   const setWallAngle = (roomId, wallIdx, angleDeg) => {
     commit();
     setRooms((prev) => prev.map((rm) => {
@@ -1693,6 +1712,8 @@ export default function Takeoff() {
       setOpenings((prev) => reanchorOpenings(prev, [{ roomId, oldPts }], nextRooms));
     }
   };
+  // Stretch a room by moving one whole wall dCol / dRow cells; the walls on
+  // either side lengthen or shorten to follow.
   const moveWall = (roomId, wallIdx, dCol, dRow) => {
     if (dCol === 0 && dRow === 0) return;
     const room = roomsRef.current.find((r) => r.id === roomId);
@@ -1783,6 +1804,8 @@ export default function Takeoff() {
   // and a guide line shows they're on the same line.
   const [alignGuides, setAlignGuides] = useState([]);
   const alignTimer = useRef(null);
+  // The columns and rows a moving edge of `room` can snap to: walls of the
+  // other rooms on its floor, the boundary, and the room's own other corners.
   const alignTargets = (room, own = []) => {
     const cols = new Set(), rows = new Set();
     // The room's own other corners: a corner dragged level with its
@@ -1821,6 +1844,7 @@ export default function Takeoff() {
   const [boundaryStop, setBoundaryStop] = useState(null);
   const boundaryStopTimer = useRef(null);
   const boundaryStopToastAt = useRef(0);
+  // A room was stopped by the boundary of floorId: flash the boundary.
   const noteBoundaryStop = (floorId) => {
     setBoundaryStop(floorId);
     clearTimeout(boundaryStopTimer.current);
@@ -1970,7 +1994,7 @@ export default function Takeoff() {
       if (files.length === 1 && typeof window.showSaveFilePicker === 'function') {
         const h = await window.showSaveFilePicker({ suggestedName: files[0].name, types: [{ description: 'AutoCAD DXF', accept: { 'application/dxf': ['.dxf'] } }] });
         const w = await h.createWritable(); await w.write(files[0].text); await w.close();
-        toast({ title: 'DXF saved', description: `${h.name}, in inches.` });
+        toast({ title: 'DXF saved', description: `${h.name || files[0].name}, in inches.` });
         return;
       }
       if (files.length > 1 && typeof window.showDirectoryPicker === 'function') {
@@ -1990,6 +2014,8 @@ export default function Takeoff() {
     toast({ title: files.length > 1 ? `${files.length} DXF files saved` : 'DXF saved',
       description: `${files.map((f) => f.name).join(', ')}. Inches, one file per floor.` });
   };
+  // Delete whatever is selected: rooms (with their windows and doors),
+  // dimensions, angles, a window or door, or a leftover piece.
   const deleteSelected = () => {
     if (selectedLeftover) { removeLeftoverPiece(); return; }
     // A Select box can pick rooms, dimensions and angles together: delete
@@ -2189,11 +2215,7 @@ export default function Takeoff() {
     // Its own undo step, so an undo takes back just this floor (and never
     // leaves a floor's rooms behind after the floor is gone).
     commit();
-    // A floor added on top starts from the top floor's room defaults, over
-    // conditioned rooms (no defaults when the drawing has none).
-    const top = floors[floors.length - 1]?.defaults;
-    const defaults = top ? { ...top, floorBelow: 'conditioned', floorR: 'None', vented: false } : undefined;
-    setFloors((prev) => [...prev, { id, name, expanded: true, visible: true, notationsVisible: true, color, ...(defaults ? { defaults } : {}) }]);
+    setFloors((prev) => [...prev, { id, name, expanded: true, visible: true, notationsVisible: true, color }]);
     setActiveFloorId(id);
   };
   // Delete a floor with everything on it (the last floor can't be deleted).
@@ -2473,12 +2495,8 @@ export default function Takeoff() {
     setSnapHeightFt(sh);
     setSnapToGrid(snapOn);
   };
-  // Room tool: a typed size (text, feet or feet-inches) for click-to-place.
-  const [roomSize, setRoomSize] = useState({ w: '', h: '' });
-  const roomSizeFt = { w: parseFtIn(roomSize.w), h: parseFtIn(roomSize.h) };
-  const roomSizeValid = roomSizeFt.w > 0 && roomSizeFt.h > 0;
-  const placeRoomSize = mode === 'draw' && drawTarget === 'room' && roomSizeValid
-    ? { w: roomSizeFt.w / cellWidthFt, h: roomSizeFt.h / cellHeightFt } : null;
+  // Line a plan up with the floor below: one pair of points moves it;
+  // two pairs also turn and scale it about the anchor.
   const alignUnderlay = ({ from, to, anchor, from2, to2 }) => {
     if (from && to) {
       setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, xFt: u.xFt + (to.x - from.x), yFt: u.yFt + (to.y - from.y) } : u));
@@ -2524,6 +2542,7 @@ export default function Takeoff() {
     if (file) underlayFiles.current[floorId] = file;
     setUnderlays((prev) => ({ ...prev, [floorId]: u }));
   };
+  // Redo of a plan removal: take the plan off that floor again.
   const dropUnderlayAgain = ({ floorId }) => {
     delete underlayFiles.current[floorId];
     setUnderlays((prev) => { const n = { ...prev }; delete n[floorId]; return n; });
@@ -2564,6 +2583,7 @@ export default function Takeoff() {
     cols: gridCols, rows: gridRows,
     plans: Object.fromEntries(Object.entries(underlays).filter(([, u]) => u).map(([fid, u]) => [fid, { xFt: u.xFt, yFt: u.yFt }])),
   });
+  // Put back a saved viewNow(): grid size and each plan's place, then re-center.
   const restoreView = (v) => {
     if (!v) return;
     setGridCols(v.cols);
@@ -2641,7 +2661,7 @@ export default function Takeoff() {
     setRooms([]);
     setDimensions([]);
     setPlanLog({});
-    jobTimeRef.current = { activeMs: 0, firstReportMs: null };
+    jobTimeRef.current = { activeMs: 0 };
     jobStartedRef.current = false;
     setAngleDimensions([]);
     setOpenings([]);
@@ -2758,7 +2778,7 @@ export default function Takeoff() {
     recoveryChecked.current = true;
     listRecentFiles().then((list) => { if (alive) setRecentFiles(list.slice(0, 5)); });
     return () => { alive = false; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Warn before leaving with unsaved changes (the recovery copy also exists).
   useEffect(() => {
@@ -2789,19 +2809,21 @@ export default function Takeoff() {
       maxSeq((d.angleDimensions || []).map((o) => o.id), 'ang-'),
     ) + 1;
     setProjectInfo(projectFields(d.project));
-    // Drawings saved when CC Draw placed equipment may carry indoor units on
-    // their rooms; those are dropped.
-    setRooms((d.rooms || []).map(({ indoorUnits, indoorUnitId, indoorModel, ...r }) => {
-      void indoorUnits; void indoorUnitId; void indoorModel;
-      return Array.isArray(r.parts) ? { ...r, parts: r.parts.map(({ indoorUnitId: a, indoorModel: b, ...pt }) => { void a; void b; return pt; }) } : r;
+    // Drawings made by older versions (or by the load program this app grew
+    // out of) can carry equipment and heat-loss settings on their rooms;
+    // only the plan itself is kept.
+    setRooms((d.rooms || []).map((room) => {
+      const r = Object.fromEntries(Object.entries(room).filter(([k]) => !OLD_ROOM_FIELDS.has(k)));
+      return Array.isArray(r.parts) ? { ...r, parts: r.parts.map((pt) => Object.fromEntries(Object.entries(pt).filter(([k]) => !OLD_ROOM_FIELDS.has(k)))) } : r;
     }));
     // Older files carry window and door heat-loss values: dropped here.
     setOpenings((d.openings || []).map(({ uFactor, shgc, ...o }) => o));
     setDimensions(d.dimensions || []);
     setPlanLog(d.planLog || {});
-    jobTimeRef.current = { activeMs: Number(d.jobTime?.activeMs) || 0, firstReportMs: d.jobTime?.firstReportMs ?? null };
+    jobTimeRef.current = { activeMs: Number(d.jobTime?.activeMs) || 0 };
     setAngleDimensions(d.angleDimensions || []);
-    setFloors(fl);
+    // Old files kept heat-loss room defaults on each floor: not used here.
+    setFloors(fl.map(({ defaults, ...f }) => f));
     setFloorBoundaries(d.floorBoundaries && typeof d.floorBoundaries === 'object' ? d.floorBoundaries : {});
     setSelectedLeftover(null);
     setActiveFloorId(fl.some((f) => f.id === d.activeFloorId) ? d.activeFloorId : fl[0].id);
@@ -2861,6 +2883,7 @@ export default function Takeoff() {
     setToolCategory('plan');
     setTimeout(() => pdfInputRef.current?.click(), 0);
   };
+  // The PDF picked from the start screen: name the job after it and load it.
   const onStartPdf = (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -2944,7 +2967,7 @@ export default function Takeoff() {
       const picked = await pickDrawingToOpen();
       if (!picked) return;
       setFileBusy(true);
-      const { drawing, underlays: ul } = await parseDrawing(await picked.file.text());
+      const { drawing, underlays: ul } = await parseDrawing(await readDrawingText(picked.file));
       applySnapshot(drawing, ul);
       setFitRequest((n) => n + 1);
       fileHandleRef.current = picked.handle;
@@ -3019,104 +3042,110 @@ export default function Takeoff() {
   // The Ctrl-built multi-selection persists across modes so the Combine action
   // in the Drawing Options menu stays usable without being in Combine mode.
 
-  // Keyboard shortcuts: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, Delete removes the selected room.
-  useEffect(() => {
-    const onKey = (e) => {
-      const meta = e.metaKey || e.ctrlKey;
-      if (meta && e.key.toLowerCase() === 'z') {
+  // Keyboard shortcuts: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo,
+  // Ctrl/Cmd+C / V copy and paste, Delete removes the selection. The handler
+  // is rebuilt every render (so it always sees the current drawing) and one
+  // window listener calls whichever is newest.
+  const shortcutKeyRef = useRef(null);
+  shortcutKeyRef.current = (e) => {
+    const meta = e.metaKey || e.ctrlKey;
+    if (meta && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) redo(); else undo();
+    } else if (meta && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      redo();
+    } else if (meta && e.key.toLowerCase() === 'd') {
+      // Ctrl/Cmd+D undoes the last change (the Delete confirm dialog promises
+      // this shortcut). Prevent the browser's bookmark-page default.
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      e.preventDefault();
+      undo();
+    } else if (meta && e.key.toLowerCase() === 'c') {
+      // Copy the selected entity to the clipboard unless the user is editing
+      // text (let the browser copy the selected text instead).
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      const srcRoomId = selectedRoomId || selectedRoomIds[0];
+      const opIds = [...new Set([selectedOpeningId, ...selectedOpeningIds].filter(Boolean))];
+      if (opIds.length) {
         e.preventDefault();
-        if (e.shiftKey) redo(); else undo();
-      } else if (meta && e.key.toLowerCase() === 'y') {
+        // Every selected window/door is copied (Ctrl+click picks several).
+        const ops = opIds.map((id) => openings.find((o) => o.id === id)).filter(Boolean);
+        if (ops.length) { setOpeningClipboard({ ...ops[0], items: ops.map((o) => ({ ...o })) }); setLastCopyKind('opening'); }
+      } else if (srcRoomId) {
         e.preventDefault();
-        redo();
-      } else if (meta && e.key.toLowerCase() === 'd') {
-        // Ctrl/Cmd+D undoes the last change (the Delete confirm dialog promises
-        // this shortcut). Prevent the browser's bookmark-page default.
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-        e.preventDefault();
-        undo();
-      } else if (meta && e.key.toLowerCase() === 'c') {
-        // Copy the selected entity to the clipboard unless the user is editing
-        // text (let the browser copy the selected text instead).
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea') return;
-        const srcRoomId = selectedRoomId || selectedRoomIds[0];
-        const opIds = [...new Set([selectedOpeningId, ...selectedOpeningIds].filter(Boolean))];
-        if (opIds.length) {
-          e.preventDefault();
-          // Every selected window/door is copied (Ctrl+click picks several).
-          const ops = opIds.map((id) => openings.find((o) => o.id === id)).filter(Boolean);
-          if (ops.length) { setOpeningClipboard({ ...ops[0], items: ops.map((o) => ({ ...o })) }); setLastCopyKind('opening'); }
-        } else if (srcRoomId) {
-          e.preventDefault();
-          const room = rooms.find((r) => r.id === srcRoomId);
-          if (room) {
-            setRoomClipboard({
-              room: { ...room },
-              roomOpenings: openings.filter((o) => o.roomId === room.id).map((o) => ({ ...o })),
-              offset: 0,
-            });
-            setLastCopyKind('room');
-          }
+        const room = rooms.find((r) => r.id === srcRoomId);
+        if (room) {
+          setRoomClipboard({
+            room: { ...room },
+            roomOpenings: openings.filter((o) => o.roomId === room.id).map((o) => ({ ...o })),
+            offset: 0,
+          });
+          setLastCopyKind('room');
         }
-      } else if (meta && e.key.toLowerCase() === 'v') {
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea') return;
-        if (lastCopyKind === 'room' && roomClipboard) {
-          e.preventDefault();
-          commit();
-          const off = 2 + roomClipboard.offset;
-          const src = roomClipboard.room;
-          const newId = `room-${roomSeq++}`;
-          const movePt = (p) => ({ col: p.col + off, row: p.row + off });
-          const newRoom = {
-            ...src,
-            id: newId,
-            col: src.col + off,
-            row: src.row + off,
-            polyPts: Array.isArray(src.polyPts) ? src.polyPts.map((p) => movePt(p)) : undefined,
-            parts: Array.isArray(src.parts) && src.parts.length
-              ? src.parts.map((p) => ({ ...p, col: p.col + off, row: p.row + off }))
-              : undefined,
-            floorId: activeFloorId,
-            label: `${src.label || 'Room'} copy`,
-          };
-          setRooms((prev) => [...prev, newRoom]);
-          if (roomClipboard.roomOpenings?.length) {
-            const dupOpenings = roomClipboard.roomOpenings.map((o) => ({
-              ...o,
-              id: `op-${dimSeq++}`,
-              roomId: newId,
-            }));
-            setOpenings((prev) => [...prev, ...dupOpenings]);
-          }
-          setSelectedRoomId(newId);
-          setSelectedRoomIds([]);
-          // Cascade: advance the offset so the next paste lands further over.
-          setRoomClipboard((prev) => (prev ? { ...prev, offset: prev.offset + 2 } : prev));
-        } else if (lastCopyKind === 'opening' && openingClipboard) {
-          e.preventDefault();
-          // The copy goes just outside the building, off the original's wall,
-          // with the same settings; drag it onto any wall to place it.
-          pasteLoose(openingClipboard);
-        }
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedLooseId) {
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-        e.preventDefault();
-        setLooseOpenings((prev) => prev.filter((o) => o.id !== selectedLooseId));
-        setSelectedLooseId(null);
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedLeftover || selectedRoomId || selectedRoomIds.length || selectedDimensionId || selectedDimensionIds.length || selectedAngleDimensionId || selectedAngleDimensionIds.length || selectedOpeningId || selectedOpeningIds.length)) {
-        const tag = (document.activeElement?.tagName || '').toLowerCase();
-        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-        e.preventDefault();
-        deleteSelected();
       }
-    };
+    } else if (meta && e.key.toLowerCase() === 'v') {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      if (lastCopyKind === 'room' && roomClipboard) {
+        e.preventDefault();
+        commit();
+        const off = 2 + roomClipboard.offset;
+        const src = roomClipboard.room;
+        const newId = `room-${roomSeq++}`;
+        const movePt = (p) => ({ col: p.col + off, row: p.row + off });
+        const newRoom = {
+          ...src,
+          id: newId,
+          col: src.col + off,
+          row: src.row + off,
+          polyPts: Array.isArray(src.polyPts) ? src.polyPts.map((p) => movePt(p)) : undefined,
+          parts: Array.isArray(src.parts) && src.parts.length
+            ? src.parts.map((p) => ({ ...p, col: p.col + off, row: p.row + off }))
+            : undefined,
+          floorId: activeFloorId,
+          label: `${src.label || 'Room'} copy`,
+        };
+        setRooms((prev) => [...prev, newRoom]);
+        if (roomClipboard.roomOpenings?.length) {
+          const dupOpenings = roomClipboard.roomOpenings.map((o) => ({
+            ...o,
+            id: `op-${dimSeq++}`,
+            roomId: newId,
+          }));
+          setOpenings((prev) => [...prev, ...dupOpenings]);
+        }
+        setSelectedRoomId(newId);
+        setSelectedRoomIds([]);
+        // Cascade: advance the offset so the next paste lands further over.
+        setRoomClipboard((prev) => (prev ? { ...prev, offset: prev.offset + 2 } : prev));
+      } else if (lastCopyKind === 'opening' && openingClipboard) {
+        e.preventDefault();
+        // The copy goes just outside the building, off the original's wall,
+        // with the same settings; drag it onto any wall to place it.
+        pasteLoose(openingClipboard);
+      }
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedLooseId) {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      e.preventDefault();
+      setLooseOpenings((prev) => prev.filter((o) => o.id !== selectedLooseId));
+      setSelectedLooseId(null);
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedLeftover || selectedRoomId || selectedRoomIds.length || selectedDimensionId || selectedDimensionIds.length || selectedAngleDimensionId || selectedAngleDimensionIds.length || selectedOpeningId || selectedOpeningIds.length)) {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      e.preventDefault();
+      deleteSelected();
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (e) => shortcutKeyRef.current?.(e);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, selectedRoomId, selectedRoomIds, selectedDimensionId, selectedDimensionIds, selectedAngleDimensionId, selectedAngleDimensionIds, selectedOpeningId, selectedOpeningIds, openingClipboard, roomClipboard, lastCopyKind, openings, rooms, cellWidthFt, cellHeightFt, selectedLooseId, looseOpenings, gridCols, gridRows, activeFloorId, commit, selectedLeftover, leftoverByFloor]);
+  }, []);
 
   // Combine is only allowed when the selected rooms form one connected group
   // joined by shared walls — prevents merging rooms that don't touch.
@@ -3294,7 +3323,7 @@ export default function Takeoff() {
                   checked={autoSubtract}
                   onChange={(e) => {
                     setAutoSubtract(e.target.checked);
-                    try { localStorage.setItem('ccdraw-auto-subtract', e.target.checked ? '1' : '0'); } catch { /* storage unavailable */ }
+                    try { localStorage.setItem('improvisor.autoSubtract', e.target.checked ? '1' : '0'); } catch { /* storage unavailable */ }
                   }}
                 />
                 Always subtract without asking
@@ -3403,8 +3432,6 @@ export default function Takeoff() {
           onRenameRoom={renameRoom}
           onAddWallRoom={addWallRoom}
           drawingBoundary={drawTarget === 'boundary'}
-          placeRoomSize={placeRoomSize}
-          onRoomSizePlaced={() => setRoomSize({ w: '', h: '' })}
           drawTarget={drawTarget}
           floorBoundaries={floorBoundaries}
           editBoundary={toolCategory === 'boundary'}

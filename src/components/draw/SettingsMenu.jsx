@@ -1,13 +1,12 @@
+// SettingsMenu: The Settings menu: grid, canvas size and the movement, opacity and angle sliders.
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Settings, X, CloudSun, Grid3x3, Maximize, Navigation, Gauge, Grid2x2, TriangleRight } from 'lucide-react';
+import { Settings, X, Grid3x3, Maximize, Gauge, Grid2x2, TriangleRight } from 'lucide-react';
 import { getMoveSpeed, setMoveSpeed, MOVE_SPEED_MIN, MOVE_SPEED_MAX, MOVE_SPEED_DEFAULT } from '@/lib/moveSpeed';
 import { getGridOpacity, setGridOpacity, GRID_OPACITY_MIN, GRID_OPACITY_MAX, GRID_OPACITY_DEFAULT } from '@/lib/gridOpacity';
 import { getAngleStep, setAngleStep, ANGLE_STEP_MIN, ANGLE_STEP_MAX, ANGLE_STEP_DEFAULT } from '@/lib/angleSnap';
 import GridSizeDialog from '@/components/draw/GridSizeDialog';
 import GridSettingsDialog from '@/components/draw/GridSettingsDialog';
-import SimpleModal from '@/components/draw/SimpleModal';
-import { Button } from '@/components/ui/button';
 
 /**
  * Settings dropdown in the top bar: grid, snap and canvas size

@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+/* Fonts (Inter, Plus Jakarta Sans) are bundled with the app (src/main.jsx),
+   not loaded from Google, so the page makes no outside requests. */
 
 @tailwind base;
 @tailwind components;

@@ -1,3 +1,4 @@
+// InlineRenameInput: A text box that takes focus when shown, for renaming in place.
 import React, { useEffect, useRef } from 'react';
 
 /**

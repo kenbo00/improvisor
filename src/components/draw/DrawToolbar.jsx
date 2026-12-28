@@ -4,7 +4,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import SettingsMenu from '@/components/draw/SettingsMenu';
-import { Trash2, ZoomIn, ZoomOut, Crosshair, Undo2, Redo2, MousePointer2, Layers, Eraser, GripVertical, FilePlus, FolderOpen, Save, Check, FileText, ClipboardList, ScanSearch, AirVent, Boxes, Calculator } from 'lucide-react';
+import { Trash2, ZoomIn, ZoomOut, Crosshair, Undo2, Redo2, MousePointer2, Layers, Eraser, GripVertical, FilePlus, FolderOpen, Save, Check, FileText, ScanSearch } from 'lucide-react';
 import MenuBar from '@/components/draw/MenuBar';
 
 // The job timer's readout beside the file name: active minutes on this drawing,
@@ -33,7 +33,7 @@ import { TOOL_CATEGORIES } from '@/components/draw/ToolCard';
 
 // Toolbar groups. Each can be hidden from the View menu and dragged by its grip
 // to a new spot on the bar; the layout is remembered in this browser. (New,
-// Open, Save As and Report are in the File menu only; Save is in both.)
+// Open and Save As are in the File menu only; Save is in both.)
 export const TOOLBAR_GROUPS = [
   { id: 'plan', label: 'Plan', cats: ['plan', 'boundary'] },
   { id: 'drawing', label: 'Drawing', cats: ['draw', 'edit', 'measure'] },
@@ -41,7 +41,7 @@ export const TOOLBAR_GROUPS = [
   { id: 'view', label: 'Zoom & Settings' },
 ];
 const DEFAULT_LAYOUT = { order: TOOLBAR_GROUPS.map((g) => g.id), hidden: [], v: 2 };
-const LAYOUT_KEY = 'plandxf.toolbarLayout';
+const LAYOUT_KEY = 'improvisor.toolbarLayout';
 
 // The toolbar layout saved in this browser (group order and hidden groups).
 function loadLayout() {
@@ -117,6 +117,9 @@ export default function DrawToolbar({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // Measured after every render (labels and groups change the width). It only
+  // sets state when the fit actually changes, so it can't loop.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = rowRef.current;
     if (!el) return;

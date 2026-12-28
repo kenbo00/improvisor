@@ -1,3 +1,4 @@
+// WallAngleDialog: The box that sets one wall's angle.
 import React, { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';

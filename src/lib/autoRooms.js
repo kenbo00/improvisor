@@ -61,6 +61,8 @@ function stretchInk(gray) {
   return gray;
 }
 
+// Otsu's method: the gray level that best splits ink from paper (inside
+// mask, if given), by maximising the spread between the two groups.
 function otsu(gray, mask) {
   const hist = new Float64Array(256);
   let n = 0;
@@ -1104,7 +1106,8 @@ const titleCase = (s) => s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperC
 export async function pdfPageText(file, page, ptsPerPx, loadPdf) {
   try {
     const pdfjs = await loadPdf();
-    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+    // Same safe options as planUnderlay.openPdf: no code compiled from the PDF, no XFA.
+    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, enableXfa: false });
     const doc = await task.promise;
     try {
       const p = await doc.getPage(page || 1);
@@ -1170,7 +1173,9 @@ const loadImage = (src) => new Promise((resolve, reject) => {
 // the building's own outline (as Auto Boundary finds it from just outside the
 // polygon) when that outline sits inside it and is clearly smaller.
 const tightCache = new Map();
+// Area of a polygon (shoelace formula), in square cells.
 const shoelace = (poly) => Math.abs(poly.reduce((a, p, i) => { const q = poly[(i + 1) % poly.length]; return a + p.col * q.row - q.col * p.row; }, 0)) / 2;
+// Whether pt is inside poly or within tol of its edge.
 function nearOrInPoly(pt, poly, tol) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -1182,6 +1187,8 @@ function nearOrInPoly(pt, poly, tol) {
   }
   return inside;
 }
+// The boundary with each loose polygon swapped for the building's outline
+// (see above). Cached per plan, placement and boundary.
 async function tightenBoundary(boundary, underlay, grid, text) {
   const key = [underlay.src, underlay.ftPerPx, underlay.xFt, underlay.yFt, grid.cellWidthFt, grid.cellHeightFt, JSON.stringify(boundary)].join('|');
   if (tightCache.has(key)) return tightCache.get(key);
@@ -1212,6 +1219,8 @@ async function tightenBoundary(boundary, underlay, grid, text) {
 }
 
 const styleCache = new Map();
+// Whether the plan is drawn with thin inside walls (as load programs draw
+// them) rather than an architect's double lines; cached like the boundary.
 async function planStyle(boundary, underlay, grid, text) {
   const key = [underlay.src, underlay.ftPerPx, underlay.xFt, underlay.yFt, grid.cellWidthFt, grid.cellHeightFt, JSON.stringify(boundary)].join('|');
   if (styleCache.has(key)) return styleCache.get(key);
@@ -1222,6 +1231,10 @@ async function planStyle(boundary, underlay, grid, text) {
   return v;
 }
 
+// Auto Room: read rooms off the plan picture. One room from a box (box) or
+// a click (point) inside the boundary, or every room when neither is given.
+// existing: rooms already drawn (left alone). Returns
+// [{ pts, name, windows }] with corners in grid cells.
 export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [], grid, text = [], box = null, point = null, outline: traced = null, styleOnly = false }) {
   const { cellWidthFt: cwFt, cellHeightFt: chFt, stepFt } = grid;
   if (boundary && boundary.length && !traced && !styleOnly) boundary = await tightenBoundary(boundary, underlay, grid, text);
@@ -1636,6 +1649,9 @@ export async function autoBoundaryFromUnderlay(args) {
 // A heavy single line up to this thick (about 3.5") is a wall drawn as a line.
 const SINGLE_LINE_WALL_FT = 0.3;
 
+// One try at the building's outline from a click: flood the space round the
+// building (or the building itself) and trace its edge. withLines: also
+// count thin straight lines as wall.
 async function boundaryFrom({ underlay, grid, point, text = [] }, withLines) {
   const { cellWidthFt: cwFt, cellHeightFt: chFt } = grid;
   const stepFt = 0.5;
@@ -1726,6 +1742,9 @@ async function boundaryFrom({ underlay, grid, point, text = [] }, withLines) {
   }
   if (seed < 0) return null;
   const stack = new Int32Array(N);
+  // Fill outward from seed pixel sd through pixels more than R from any wall
+  // (so the fill can't squeeze through a gap narrower than a door). Returns
+  // { o: the filled mask, n: how many pixels it covers }.
   const flood = (sd) => {
     const o = new Uint8Array(N);
     let top = 0, n = 1; stack[top++] = sd; o[sd] = 1;

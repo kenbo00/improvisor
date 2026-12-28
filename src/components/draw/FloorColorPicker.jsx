@@ -1,3 +1,4 @@
+// FloorColorPicker: The floor color swatch in the Floor Manager and its palette.
 import React, { useState } from 'react';
 
 // Standard floor color palette — distinct, CAD-friendly hues cycled across

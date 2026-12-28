@@ -1,11 +1,11 @@
+// LayerManager: The Floor Manager panel: floors and their rooms, shown, hidden, renamed.
 import { clampDialog } from '@/lib/dialogBounds';
 import React, { useState, useRef, useEffect } from 'react';
-import { Plus, Trash2, ChevronDown, ChevronRight, Layers, Minus, GripVertical, Flame, Snowflake, Lock, Unlock, Pencil } from 'lucide-react';
+import { Plus, Trash2, ChevronDown, ChevronRight, Layers, Minus, GripVertical, Lock, Unlock, Pencil } from 'lucide-react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Settings2, MousePointerClick } from 'lucide-react';
 import FloorColorPicker from '@/components/draw/FloorColorPicker';
 import InlineRenameInput from '@/components/draw/InlineRenameInput';
 
@@ -95,7 +95,7 @@ export default function LayerManager({
   // in this browser. null height = fit the floors list (up to 20rem).
   const [size, setSize] = useState(() => {
     try {
-      const v = JSON.parse(localStorage.getItem('ccdraw-floor-panel-size') || 'null');
+      const v = JSON.parse(localStorage.getItem('improvisor.floorPanelSize') || 'null');
       if (v && v.w > 0) return v;
     } catch { /* storage unavailable */ }
     return { w: 412, h: null };
@@ -106,6 +106,7 @@ export default function LayerManager({
   const DOCK_MIN = 300, DOCK_MAX = 375;
   const [dockW, setDockW] = useState(DOCK_MIN);
   useEffect(() => { setDockW(DOCK_MIN); }, [resetKey]);
+  // Drag the panel's left edge to widen it (within DOCK_MIN–DOCK_MAX).
   const onDockResizeDown = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -153,7 +154,7 @@ export default function LayerManager({
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      try { localStorage.setItem('ccdraw-floor-panel-size', JSON.stringify(latest)); } catch { /* storage unavailable */ }
+      try { localStorage.setItem('improvisor.floorPanelSize', JSON.stringify(latest)); } catch { /* storage unavailable */ }
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

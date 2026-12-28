@@ -1,3 +1,4 @@
+// SimpleModal: A small modal dialog that never locks the page (see below).
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -11,9 +12,13 @@ import { createPortal } from 'react-dom';
  * boxes), and resize it from its bottom-right corner; width: its first width. storeKey: remember
  * where it was and its size, in this browser, for next time.
  */
-const readBox = (k) => { try { return k ? JSON.parse(localStorage.getItem(`ccdraw.dlg.${k}`) || 'null') : null; } catch { return null; } };
-const saveBox = (k, b) => { try { if (k) localStorage.setItem(`ccdraw.dlg.${k}`, JSON.stringify(b)); } catch { /* storage off */ } };
+// The dialog's remembered place and size (storeKey k), or null.
+const readBox = (k) => { try { return k ? JSON.parse(localStorage.getItem(`improvisor.dlg.${k}`) || 'null') : null; } catch { return null; } };
+// Remember the dialog's place and size for next time.
+const saveBox = (k, b) => { try { if (k) localStorage.setItem(`improvisor.dlg.${k}`, JSON.stringify(b)); } catch { /* storage off */ } };
 
+// The modal: a backdrop and a centred box in a portal; Esc or a click on
+// the backdrop closes it.
 export default function SimpleModal({ open, onClose, className = '', children, movable = false, storeKey = null, width = 820 }) {
   const ref = useRef(null);
   const [pos, setPos] = useState(null); // { x, y } once placed (movable only)
@@ -60,6 +65,7 @@ export default function SimpleModal({ open, onClose, className = '', children, m
   }, [open, movable, storeKey]);
 
   if (!open) return null;
+  // Drag the dialog by a data-drag-handle part (movable dialogs only).
   const onDragStart = (e) => {
     if (!movable || e.button !== 0) return;
     if (!e.target.closest('[data-drag-handle]') || e.target.closest('button, input, select, textarea, a, label')) return;

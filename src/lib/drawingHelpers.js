@@ -1,6 +1,6 @@
-// Pure geometry / grid-pref helpers extracted from CcDraw so the page file
-// stays under the edit-size limit. None of these hold state; they operate on
-// the room/dimension/polygon shapes used across the drawing canvas.
+// Pure geometry and grid-setting helpers used by the drawing page. None of
+// these hold state; they work on the room, dimension and polygon shapes used
+// across the drawing.
 
 // Collect a room's horizontal-edge rows and vertical-edge cols (handles both
 // plain and combined/parts rooms) so dimensions anchored to those edges can
@@ -179,7 +179,7 @@ export const simplifyCollinearPts = (pts) => {
 // Grid settings are a per-user preference. Each user's snap resolution, grid
 // size, and scale are stored in localStorage under their own key so the
 // settings stick across sessions and are never changed by opening a project.
-export const gridSettingsKey = (uid) => `cc-draw-grid:${uid || 'guest'}`;
+export const gridSettingsKey = (uid) => `improvisor.grid:${uid || 'guest'}`;
 // The grid and snap settings saved in this browser, or null.
 export const loadGridSettings = (uid) => {
   try {

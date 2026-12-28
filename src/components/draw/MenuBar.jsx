@@ -1,3 +1,4 @@
+// MenuBar: The File / Edit / View / Tools / Help menu bar (keyboard friendly).
 import React, { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 

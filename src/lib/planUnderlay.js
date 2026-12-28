@@ -31,6 +31,23 @@ export const loadPdfJs = () => {
   return pdfjsPromise;
 };
 
+// The largest plan file opened (PDF or image). Real plan sets are a few to a
+// few dozen MB; this stops a huge file from freezing the page.
+const MAX_PLAN_BYTES = 150 * 1024 * 1024;
+
+/**
+ * Open a PDF with pdf.js, safely. The file stays in this browser (nothing is
+ * uploaded). isEvalSupported: false keeps pdf.js from compiling code out of
+ * a PDF's fonts, and XFA forms (which can carry scripts) are left off.
+ * Returns pdf.js's loading task; `await task.promise` gives the document.
+ */
+export async function openPdf(file) {
+  if (file?.size > MAX_PLAN_BYTES) throw new Error('That PDF is larger than 150 MB. Save just the plan pages as a smaller PDF and load that.');
+  const pdfjs = await loadPdfJs();
+  const data = new Uint8Array(await file.arrayBuffer());
+  return pdfjs.getDocument({ data, isEvalSupported: false, enableXfa: false });
+}
+
 // File type checks for the plan picker.
 export const isPdfFile = (file) =>
   !!file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''));
@@ -69,9 +86,7 @@ const imageSize = (src) => new Promise((resolve, reject) => {
  */
 export async function renderPlanFile(file, page = 1) {
   if (isPdfFile(file)) {
-    const pdfjs = await loadPdfJs();
-    const data = new Uint8Array(await file.arrayBuffer());
-    const task = pdfjs.getDocument({ data });
+    const task = await openPdf(file);
     const doc = await task.promise;
     try {
       const pageCount = doc.numPages;
@@ -95,6 +110,7 @@ export async function renderPlanFile(file, page = 1) {
     }
   }
   if (isImageFile(file)) {
+    if (file.size > MAX_PLAN_BYTES) throw new Error('That image is larger than 150 MB. Save it smaller and load it again.');
     const src = URL.createObjectURL(file);
     try {
       const { widthPx, heightPx } = await imageSize(src);
@@ -128,9 +144,7 @@ const INDEX_PAGE = /\b(?:SHEET\s+INDEX|DRAWING\s+(?:INDEX|LIST)|LIST\s+OF\s+DRAW
  * the thumbs with releaseThumbs when the picker closes.
  */
 export async function listPdfPages(file, { maxPages = 80, thumbPx = 220, onPage, isCancelled } = {}) {
-  const pdfjs = await loadPdfJs();
-  const data = new Uint8Array(await file.arrayBuffer());
-  const task = pdfjs.getDocument({ data });
+  const task = await openPdf(file);
   const doc = await task.promise;
   try {
     const pageCount = doc.numPages;
@@ -280,9 +294,7 @@ let previewDoc = null; // { file, task, docPromise }
 export async function renderPdfPreview(file, page, px = 1600) {
   if (!previewDoc || previewDoc.file !== file) {
     closePdfPreviews();
-    const pdfjs = await loadPdfJs();
-    const data = new Uint8Array(await file.arrayBuffer());
-    const task = pdfjs.getDocument({ data });
+    const task = await openPdf(file);
     previewDoc = { file, task, docPromise: task.promise };
   }
   const doc = await previewDoc.docPromise;

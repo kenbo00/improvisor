@@ -1,3 +1,4 @@
+// GridSizeDialog: Grid Settings dialog: grid cell size, snap size, grid and snap on/off.
 import React, { useEffect, useState } from 'react';
 import SimpleModal from '@/components/draw/SimpleModal';
 import { Button } from '@/components/ui/button';
@@ -11,9 +12,8 @@ const clampIn = (v) => Math.max(1, Math.min(120, Math.floor(Number(v) || 12)));
 
 /**
  * "Grid Settings" modal — classic CAD-style dialog. Owns grid cell size, an
- * independent snap resolution, and the Grid/Snap on-off toggles. The snap
- * resolution (separate from the visual grid) is scaffolded here for upcoming
- * snapping behavior. Canvas dimensions live in the Canvas dialog.
+ * independent snap resolution, and the Grid/Snap on-off toggles. Canvas
+ * dimensions live in the Canvas dialog.
  */
 export default function GridSizeDialog({
   open, onOpenChange,

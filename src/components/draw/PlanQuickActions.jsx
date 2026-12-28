@@ -1,3 +1,4 @@
+// PlanQuickActions: Hide PDF / Remove PDF buttons on the canvas corner.
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Trash2 } from 'lucide-react';
 

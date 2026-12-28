@@ -1,3 +1,4 @@
+// CalibrateDialog: Set scale: asks how long the line just clicked on the plan really is.
 import React, { useEffect, useRef, useState } from 'react';
 import SimpleModal from '@/components/draw/SimpleModal';
 import { parseFeet, fmtFeet } from '@/lib/planUnderlay';

@@ -1,3 +1,4 @@
+// PagePickerDialog: Pick which page of a PDF plan set to trace.
 import React, { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import SimpleModal from '@/components/draw/SimpleModal';
@@ -30,6 +31,8 @@ export default function PagePickerDialog({ open, file, fileName, pages, pageCoun
   }, [file, open]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // Hovering a page for a moment shows a large preview beside the grid,
+  // rendered once per page and kept until the picker closes.
   const enter = (p, e) => {
     clearTimeout(timer.current);
     const r = e.currentTarget.getBoundingClientRect();
@@ -44,7 +47,9 @@ export default function PagePickerDialog({ open, file, fileName, pages, pageCoun
       }).catch(() => { delete bigRef.current[p.page]; });
     }, HOVER_DELAY_MS);
   };
+  // Pointer left the page: cancel or hide the preview.
   const leave = () => { clearTimeout(timer.current); setHover(null); };
+  // Load page n.
   const pick = (n) => { leave(); onPick(n); };
 
   return (

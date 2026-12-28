@@ -1,3 +1,4 @@
+// OpeningEditDialog: The window / door box: size, and a door's type and swing.
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -50,7 +51,8 @@ export default function OpeningEditDialog({ open, opening, onClose, onSave, onDe
       setDoorType(opening.doorType || 'single');
       setSwing(opening.swing || 'bottom-right');
     }
-  }, [opening?.id]);
+    // Reset the fields only when a different window or door is opened.
+  }, [opening?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!opening) return null;
 

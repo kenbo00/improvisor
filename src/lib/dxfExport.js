@@ -39,6 +39,7 @@ const roomCorners = (r) => {
 // Inches as feet-inches: 36 -> 3-0, 32 -> 2-8.
 const ftIn = (inches) => { const t = Math.round(Number(inches) || 0); return `${Math.floor(t / 12)}-${t % 12}`; };
 
+// A number for the file: at most three decimals, no trailing zeros.
 const n = (v) => (Math.round(v * 1000) / 1000).toString();
 // DXF text is plain ASCII on one line.
 const clean = (s) => String(s || '').replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7E]/g, '').trim();
@@ -54,9 +55,11 @@ const clean = (s) => String(s || '').replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x
 export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt = 1, cellHeightFt = 1, boundary = null, origin = null }) {
   let ox = 0, oy = 0;
   const ents = [];
+  // Add a LINE (inches, drawing coordinates) on a layer.
   const line = (layer, x1, y1, x2, y2) => {
     ents.push('0', 'LINE', '8', layer, '10', n(x1 - ox), '20', n(oy - y1), '30', '0', '11', n(x2 - ox), '21', n(oy - y2), '31', '0');
   };
+  // Add a TEXT of height h, centred on (x, y), turned rot degrees.
   const text = (layer, x, y, h, s, rot = 0) => {
     const t = clean(s);
     if (!t) return;
@@ -67,6 +70,8 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
       ...(rot ? ['50', n(rot)] : []), '72', '1', '73', '2', '11', n(x - ox), '21', n(oy - y), '31', '0');
   };
   const seen = new Set();
+  // The same key for a wall whichever way round it's drawn, so a wall two
+  // rooms share goes in once.
   const key = (a, b) => {
     const p = `${n(a[0])},${n(a[1])}`, q = `${n(b[0])},${n(b[1])}`;
     return p < q ? `${p}|${q}` : `${q}|${p}`;
@@ -75,7 +80,7 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
   const wallSegs = [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   let roomCount = 0;
-  const shown = rooms.filter((r) => r.floorId === floorId && !r.block);
+  const shown = rooms.filter((r) => r.floorId === floorId);
   // The drawing sits just off 0,0 at its lower-left corner (all coordinates
   // positive), as plans usually do: some importers (Wrightsoft) cut off what
   // lies outside the sheet they assume from the origin. `origin` (grid cells:
@@ -207,7 +212,6 @@ function uncovered(A, B, segs) {
 export function dxfOrigin(rooms = [], boundary = null) {
   let col = Infinity, row = -Infinity;
   for (const r of rooms || []) {
-    if (r.block) continue;
     for (const p of roomCorners(r) || []) { col = Math.min(col, p.col); row = Math.max(row, p.row); }
   }
   for (const poly of boundary || []) for (const p of poly || []) { col = Math.min(col, p.col); row = Math.max(row, p.row); }

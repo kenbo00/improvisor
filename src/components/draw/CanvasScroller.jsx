@@ -1,3 +1,4 @@
+// CanvasScroller: The scrolling box around the canvas, with scrollbars that never disappear.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const BAR = 14; // scroll bar thickness, px (matches .cc-scroll in index.css)

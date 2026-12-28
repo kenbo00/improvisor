@@ -1,3 +1,4 @@
+// CornerAngleDialog: Edit angle: the box that asks for a corner's angle.
 import React, { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import { Label } from '@/components/ui/label';
 // wall clicked turns about the corner and keeps its length.
 const QUICK = [30, 45, 60, 90, 120, 135, 150];
 
+// Edit angle dialog: type the corner's angle (or pick a common one).
 export default function CornerAngleDialog({ open, currentAngle, onClose, onApply }) {
   const [value, setValue] = useState('');
 
@@ -16,6 +18,7 @@ export default function CornerAngleDialog({ open, currentAngle, onClose, onApply
     if (open) setValue(currentAngle != null ? String(Math.round(currentAngle * 10) / 10) : '');
   }, [open, currentAngle]);
 
+  // Use the angle typed (or the quick pick v) when it's between 0 and 360.
   const apply = (v = value) => {
     const n = Number.parseFloat(v);
     if (Number.isFinite(n) && n > 0 && n < 360) onApply(n);

@@ -1,3 +1,4 @@
+// Vite build settings. "@" means the src folder in imports.
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';

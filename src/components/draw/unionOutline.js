@@ -115,7 +115,7 @@ export function unionOuterLoop(rects) {
 // Unified outline vertices for any room shape, used by the Edit Points tool.
 // Polygon rooms use their stored vertices; combined (parts) rooms use the
 // simplified union outline; plain rects use their four corners. The order
-// matches what CcDraw stores when a room is converted to a polygon on edit.
+// matches what the page stores when a room is converted to a polygon on edit.
 export function getOutlinePoints(room) {
   if (Array.isArray(room.polyPts) && room.polyPts.length >= 3) {
     return room.polyPts.map((p) => ({ col: p.col, row: p.row }));

@@ -1,3 +1,4 @@
+// RoomLabelEditor: Rename a room right on the canvas.
 import React, { useEffect, useRef } from 'react';
 
 /**

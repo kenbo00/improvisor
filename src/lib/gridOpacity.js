@@ -2,12 +2,13 @@
 // slider's middle, by default). Kept per browser; the canvas redraws as the Settings slider
 // moves (the change is announced with a window event).
 
-const KEY = 'ccdraw.gridOpacity';
-const EVENT = 'ccdraw-grid-opacity';
+const KEY = 'improvisor.gridOpacity';
+const EVENT = 'improvisor-grid-opacity';
 export const GRID_OPACITY_MIN = 10;
 export const GRID_OPACITY_MAX = 100;
 export const GRID_OPACITY_DEFAULT = 55; // the middle of the slider
 
+// The saved opacity, or the default when none (or a bad value) is stored.
 export const getGridOpacity = () => {
   try {
     const v = Number(localStorage.getItem(KEY));
@@ -16,6 +17,7 @@ export const getGridOpacity = () => {
   return GRID_OPACITY_DEFAULT;
 };
 
+// Save a new opacity and tell the canvas to redraw.
 export const setGridOpacity = (v) => {
   try { localStorage.setItem(KEY, String(v)); } catch { /* storage off */ }
   try { window.dispatchEvent(new CustomEvent(EVENT, { detail: v })); } catch { /* old browser */ }

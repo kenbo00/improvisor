@@ -1,11 +1,11 @@
+// ToolCard: The row of tools under the toolbar for the picked category.
 import React, { useState } from 'react';
-import { AirVent, Heater, Grid2x2, Grip, GitBranch, GitFork, Cable, SlidersHorizontal } from 'lucide-react';
 import {
   Layers, Minus, Ruler, FileImage, House, SquarePen,
   SquareDashed, Spline, SquarePlus, Trash2, Wand2, Footprints, Lasso, Info, TriangleRight,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { RoomIcon, WallByWallIcon, WindowIcon, DoorIcon, DimensionIcon, DimsToRoomIcon, FreeDimensionIcon } from '@/components/draw/RoomToolIcons';
+import { WindowIcon, DoorIcon, DimensionIcon, DimsToRoomIcon } from '@/components/draw/RoomToolIcons';
 
 import EditPointsIcon from '@/components/draw/EditPointsIcon';
 import { UnderlayPanel } from '@/components/draw/UnderlayMenu';

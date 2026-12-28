@@ -1,3 +1,4 @@
+// GridSettingsDialog: Canvas dialog: how many grid cells across and down.
 import React, { useEffect, useState } from 'react';
 import SimpleModal from '@/components/draw/SimpleModal';
 import { Button } from '@/components/ui/button';

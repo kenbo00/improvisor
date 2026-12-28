@@ -1,3 +1,4 @@
+// RoomToolIcons: Small icons for the tool buttons (window, door, dimension, and more).
 import React from 'react';
 
 // Thin-line, technical/minimal icon set for the Room Tools menu — inspired by

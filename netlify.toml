@@ -1,7 +1,33 @@
-# Netlify: a static site, built from this repo. No functions, no server.
+# Netlify: Improvisor is a static site built from this repo. No functions, no
+# server code, no database: the page runs entirely in the visitor's browser.
 [build]
   command = "npm run build"
   publish = "dist"
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Security headers on every page.
+#   Content-Security-Policy: the page may only run its own scripts and talk to
+#   its own address. Plans are read in the browser, never uploaded.
+#   - worker-src blob: and 'self': the PDF reader runs in a web worker.
+#   - img-src data: blob:: plan pictures and page thumbnails made in the page.
+#   - 'wasm-unsafe-eval': lets the PDF reader run its WebAssembly image decoders
+#     (this does not allow JavaScript eval).
+#   - style-src 'unsafe-inline': the UI library sets inline styles.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+    Cross-Origin-Opener-Policy = "same-origin"
+    Strict-Transport-Security = "max-age=31536000"
+
+# Built files have content hashes in their names: cache them for a year.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

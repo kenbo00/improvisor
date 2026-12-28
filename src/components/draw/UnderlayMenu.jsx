@@ -1,3 +1,4 @@
+// UnderlayMenu: Plan picture controls: load a PDF or image, set its scale, move, hide, remove.
 import React, { useRef } from 'react';
 import { Ruler, Move, Eye, EyeOff, Trash2, Upload, Layers } from 'lucide-react';
 import { PAPER_SCALES, fmtFeet } from '@/lib/planUnderlay';
