@@ -2796,7 +2796,7 @@ export default function Takeoff() {
       return Array.isArray(r.parts) ? { ...r, parts: r.parts.map(({ indoorUnitId: a, indoorModel: b, ...pt }) => { void a; void b; return pt; }) } : r;
     }));
     // Older files carry window and door heat-loss values: dropped here.
-    setOpenings((d.openings || []).map(({ uFactor, shgc, ...o }) => o)); // eslint-disable-line no-unused-vars
+    setOpenings((d.openings || []).map(({ uFactor, shgc, ...o }) => o));
     setDimensions(d.dimensions || []);
     setPlanLog(d.planLog || {});
     jobTimeRef.current = { activeMs: Number(d.jobTime?.activeMs) || 0, firstReportMs: d.jobTime?.firstReportMs ?? null };
