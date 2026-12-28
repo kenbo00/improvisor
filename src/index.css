@@ -1,0 +1,120 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --font-heading: 'Plus Jakarta Sans', sans-serif;
+    --font-body: 'Inter', sans-serif;
+
+    --background: 210 20% 98%;
+    --foreground: 213 40% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 213 40% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 213 40% 12%;
+    --primary: 213 72% 20%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 211 60% 48%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 210 20% 94%;
+    --muted-foreground: 213 15% 46%;
+    --accent: 207 90% 54%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 210 18% 87%;
+    --input: 210 18% 87%;
+    --ring: 213 72% 20%;
+    --chart-1: 213 72% 20%;
+    --chart-2: 211 60% 48%;
+    --chart-3: 207 90% 54%;
+    --chart-4: 200 70% 65%;
+    --chart-5: 195 55% 75%;
+    --radius: 0.625rem;
+    --sidebar-background: 213 72% 12%;
+    --sidebar-foreground: 210 20% 94%;
+    --sidebar-primary: 207 90% 54%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 213 60% 18%;
+    --sidebar-accent-foreground: 210 20% 94%;
+    --sidebar-border: 213 50% 22%;
+    --sidebar-ring: 207 90% 54%;
+  }
+
+  .dark {
+    --background: 213 40% 6%;
+    --foreground: 210 20% 94%;
+    --card: 213 40% 10%;
+    --card-foreground: 210 20% 94%;
+    --popover: 213 40% 10%;
+    --popover-foreground: 210 20% 94%;
+    --primary: 207 90% 54%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 211 60% 48%;
+    --secondary-foreground: 0 0% 100%;
+    --muted: 213 30% 15%;
+    --muted-foreground: 210 15% 55%;
+    --accent: 207 90% 54%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 213 30% 18%;
+    --input: 213 30% 18%;
+    --ring: 207 90% 54%;
+    --chart-1: 207 90% 54%;
+    --chart-2: 211 60% 48%;
+    --chart-3: 213 72% 20%;
+    --chart-4: 200 70% 65%;
+    --chart-5: 195 55% 75%;
+    --sidebar-background: 213 40% 6%;
+    --sidebar-foreground: 210 20% 94%;
+    --sidebar-primary: 207 90% 54%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 213 30% 15%;
+    --sidebar-accent-foreground: 210 20% 94%;
+    --sidebar-border: 213 30% 18%;
+    --sidebar-ring: 207 90% 54%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  /* iOS safe area utilities */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pl-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+  .pr-safe {
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+}
+
+.cursor-dim-select {
+  cursor: pointer;
+}
+
+.cursor-handle-circle {
+  cursor: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyOCIgaGVpZ2h0PSIyOCIgdmlld0JveD0iMCAwIDI4IDI4Ij48Y2lyY2xlIGN4PSIxNCIgY3k9IjE0IiByPSI4IiBmaWxsPSJub25lIiBzdHJva2U9ImJsYWNrIiBzdHJva2Utd2lkdGg9IjIiLz48L3N2Zz4=") 14 14, pointer;
+}
+/* CC Draw canvas scroll bars: always shown (not the thin overlay kind) and
+   thick enough to grab. */
+.cc-scroll { scrollbar-width: auto; scrollbar-color: #94a3b8 #e2e8f0; }
+.cc-scroll::-webkit-scrollbar { width: 14px; height: 14px; }
+.cc-scroll::-webkit-scrollbar-track { background: #e2e8f0; }
+.cc-scroll::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 7px; border: 3px solid #e2e8f0; }
+.cc-scroll::-webkit-scrollbar-thumb:hover { background: #64748b; }
+.cc-scroll::-webkit-scrollbar-corner { background: #e2e8f0; }

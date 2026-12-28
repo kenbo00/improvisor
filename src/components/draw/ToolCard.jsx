@@ -1,0 +1,308 @@
+import React, { useState } from 'react';
+import { AirVent, Heater, Grid2x2, Grip, GitBranch, GitFork, Cable, SlidersHorizontal } from 'lucide-react';
+import {
+  Layers, Minus, Ruler, FileImage, House, SquarePen,
+  SquareDashed, Spline, SquarePlus, Trash2, Wand2, Footprints, Lasso, Info, TriangleRight,
+} from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { RoomIcon, WallByWallIcon, WindowIcon, DoorIcon, DimensionIcon, DimsToRoomIcon, FreeDimensionIcon } from '@/components/draw/RoomToolIcons';
+
+import EditPointsIcon from '@/components/draw/EditPointsIcon';
+import { UnderlayPanel } from '@/components/draw/UnderlayMenu';
+
+// Angle tile icon: two sides meeting at a corner with an arc between them.
+function AngleIcon(props) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M4 20 L20 20" />
+      <path d="M4 20 L16 6" />
+      <path d="M11 20 A7 7 0 0 0 8.6 14.7" />
+    </svg>
+  );
+}
+
+// The tool card: shows the tools of the category picked in the top bar, as a
+// grid of icon tiles. It sits where the Tasks list used to be, above the Load
+// Manager, and stays until another category is picked.
+
+export const TOOL_CATEGORIES = [
+  { id: 'plan', label: 'Import', icon: FileImage },
+  { id: 'boundary', label: 'Boundary', icon: SquareDashed },
+  { id: 'draw', label: 'Draw', icon: House },
+  { id: 'edit', label: 'Edit', icon: SquarePen },
+  { id: 'measure', label: 'Measure', icon: Ruler },
+];
+
+// Row layout (the tools in a strip under the toolbar) or the stacked card.
+const RowLayout = React.createContext(false);
+
+// One tool button in the card's grid.
+function Tile({ icon: Icon, image, label, active = false, disabled = false, onClick, title }) {
+  const row = React.useContext(RowLayout);
+  if (row) {
+    return (
+      <button type="button" onClick={disabled ? undefined : onClick} disabled={disabled} title={title || label}
+        className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 text-[12px] leading-none transition-colors ${
+          active ? 'border-secondary bg-secondary text-secondary-foreground'
+            : disabled ? 'opacity-40 cursor-not-allowed' : 'bg-white hover:bg-muted text-foreground'}`}>
+        {image ? <img src={image} alt="" className="h-4 w-5 object-contain" /> : Icon ? <Icon className="h-4 w-4" /> : null}
+        <span>{label}</span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={disabled ? undefined : onClick}
+      disabled={disabled}
+      title={title || label}
+      className={`flex flex-col items-center justify-center gap-1 rounded-md border px-1 py-2 text-[11px] leading-tight text-center transition-colors ${
+        active
+          ? 'border-secondary bg-secondary text-secondary-foreground'
+          : disabled
+            ? 'opacity-40 cursor-not-allowed'
+            : 'bg-white hover:bg-muted text-foreground'
+      }`}
+    >
+      {image
+        ? <img src={image} alt="" className="h-6 w-8 object-contain" />
+        : Icon ? <Icon className="h-5 w-5" /> : null}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+// Three-column grid of tiles, and the hint text under them.
+const Grid = ({ children }) => {
+  const row = React.useContext(RowLayout);
+  return <div className={row ? 'flex shrink-0 items-center gap-1' : 'grid grid-cols-3 gap-1.5'}>{children}</div>;
+};
+// How-to text for each category, shown in a dialog from the card's (i) button
+// so the card itself stays small. Each entry is [tool, how to use it].
+const HELP = {
+  boundary: [
+    ['Auto Boundary', 'Click the building on the plan (inside or just outside it); its outside walls become the boundary.'],
+    ['Boundary Box', 'Drag a rectangle around the whole floor.'],
+    ['Boundary Walls', 'Click each outside corner, then the first corner again.'],
+    ['Leftover → Rooms', 'Makes the unassigned parts of the boundary into rooms. Click one unassigned area first to make just that one a room; press Delete on it if it isn\'t part of the house.'],
+    ['Adjusting', 'Drag the boundary\'s dark corner squares, or the white squares mid-side.'],
+    ['Next', 'Once the boundary is set, draw the rooms with the Draw tools; they snap to it and take their space out of it.'],
+  ],
+  draw: [
+    ['Room', 'Drag corner to corner.'],
+    ['Wall by Wall', 'Click each corner, then the first corner again.'],
+    ['Window / Door', 'Drag a box around one on the plan to size it from the plan, or click an outside wall.'],
+    ['Auto Room', 'Click inside a room on the plan and it fills out to the walls, or drag a box around an open area.'],
+    ['Auto Outline', 'For an odd-shaped room: click roughly around its corners, then the first corner again; the room is read from the plan inside your outline.'],
+    ['Auto Stairs', 'Like Auto Room, for a stairway: click it or box it. Treads are drawn every 12".'],
+    ['Dimension', 'Click a wall, then another wall: a dimension goes between them. Click a corner of an odd-shaped room for its angle.'],
+    ['Tip', 'Trace the floor with Boundary first and rooms will fill it in. Esc cancels.'],
+  ],
+  edit: [
+    ['Edit Points', 'Drag a room\'s corners or walls.'],
+    ['Combine', 'Ctrl+click touching rooms to select them, then merge them into one.'],
+    ['Subtract', 'Ctrl+click rooms; the later ones are cut out of the first.'],
+    ['Edit Angle', 'Click the wall that stays put, then the wall it meets at the corner, and type the angle inside the room (135° for a bay corner). The second wall turns about the corner and keeps its length.'],
+  ],
+  measure: [
+    ['Dimension', 'Press, drag and release for each outside wall, end to end around the house. Hold Shift to keep it straight. Ends snap to other dimensions and to room corners.'],
+    ['Free dimension (toolbar)', 'The slanted dimension button next to Select: press, drag and release to draw one dimension, at any angle. Hold Shift to keep it horizontal or vertical. Ends snap to other dimensions and to room corners, so you can lay them end to end around a house.'],
+    ['Angle', 'Click a line (a wall, a dimension or a traced boundary), then the line it meets. Move into the corner you want measured; the arc follows the pointer and shows the angle. Click to place it. Select it to delete it. Esc starts over.'],
+    ['Dimensions → Room', 'Turns a closed loop of free dimensions into a room and removes those dimensions. To pick which ones, drag a box around them with Select (in an empty area); otherwise the loop on this floor is used.'],
+  ],
+  insulation: [
+    ['Picking', 'Choose wall, floor and ceiling insulation and the space below the floor.'],
+    ['Where it applies', 'With no room selected, a pick applies to every room on the floor. Click a room (Ctrl+click for several) to set just those.'],
+  ],
+};
+
+// The (i) button in a card's title and the help dialog it opens.
+function HelpButton({ title, items }) {
+  const [open, setOpen] = useState(false);
+  if (!items) return null;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="ml-auto rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+        title="How to use these tools"
+        aria-label={`How to use the ${title} tools`}
+      >
+        <Info className="h-4 w-4" />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{title} tools</DialogTitle>
+            <DialogDescription className="sr-only">How to use the {title} tools</DialogDescription>
+          </DialogHeader>
+          <dl className="space-y-2 text-sm">
+            {items.map(([term, text]) => (
+              <div key={term}>
+                <dt className="font-semibold text-foreground">{term}</dt>
+                <dd className="text-muted-foreground">{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+// Short status line under the tiles.
+const Hint = ({ children }) => {
+  const row = React.useContext(RowLayout);
+  if (row && typeof children === 'string' && children.length <= 60) {
+    // A short note (like the unassigned area) reads inline.
+    return <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">{children}</span>;
+  }
+  if (row) {
+    return (
+      <span title={typeof children === 'string' ? children : undefined} className="inline-flex shrink-0 cursor-help items-center text-muted-foreground">
+        <Info className="h-3.5 w-3.5" />
+      </span>
+    );
+  }
+  return <p className="text-[11px] leading-snug text-muted-foreground">{children}</p>;
+};
+
+// The tool card under the toolbar: the tools of the category picked in the
+// toolbar (plan, boundary, draw, edit, measure, insulation, settings).
+export default function ToolCard(p) {
+  const {
+    category, mode, setMode, activeOpening, setActiveOpening,
+    hasRooms,
+    canCombine, onCombine, canSubtract, onSubtract, selectedRoomCount,
+    canConvertBoundary, onConvertBoundaryToRoom,
+    onDuctDesign,
+    insulationValues, onSetInsulation, insulationDisabled,
+    underlayProps,
+    drawTarget = 'room', setDrawTarget, hasBoundary, leftoverCount = 0, leftoverSqFt = 0, leftoverSelected,
+    onLeftoverToRooms, onRemoveBoundary, hasUnderlay = false, autoBusy = false,
+    roomSize = { w: '', h: '' }, setRoomSize, roomSizeValid = false,
+  } = p;
+  // Room tools and boundary tools share the two drawing modes; drawTarget
+  // says which one the next shape becomes.
+  const pickDraw = (target, m) => {
+    const on = mode === m && drawTarget === target;
+    setDrawTarget?.(on ? 'room' : target);
+    setMode(on ? 'select' : m);
+    setActiveOpening(null);
+  };
+  const cat = TOOL_CATEGORIES.find((c) => c.id === category) || TOOL_CATEGORIES.find((c) => c.id === 'draw');
+  // Toggle a canvas tool (clicking it again goes back to Select).
+  const pickMode = (v) => { setMode(mode === v ? 'select' : v); setActiveOpening(null); };
+  // Toggle the window or door tool.
+  const pickOpening = (v) => { setActiveOpening(activeOpening === v ? null : v); setMode('select'); };
+
+
+  let body = null;
+  // (The weather station is chosen in the New project form, File ▸ Project
+  // details or Settings; a drawing without one asks for it on opening.)
+  switch (cat.id) {
+    case 'plan':
+      body = <UnderlayPanel {...underlayProps} mode={mode} setMode={setMode} row={p.layout === 'row'} />;
+      break;
+    case 'boundary':
+      body = (
+        <>
+          <Grid>
+            <Tile icon={Wand2} label={autoBusy && drawTarget === 'auto-boundary' ? 'Finding…' : 'Auto Boundary'} disabled={!hasUnderlay}
+              active={mode === 'draw' && drawTarget === 'auto-boundary'} onClick={() => pickDraw('auto-boundary', 'draw')}
+              title={hasUnderlay ? 'Click the building on the plan: its outside walls become the boundary' : 'Import a plan first'} />
+            <Tile icon={SquareDashed} label="Boundary Box" active={mode === 'draw' && drawTarget === 'boundary'} onClick={() => pickDraw('boundary', 'draw')} title="Drag a rectangle around the whole floor" />
+            <Tile icon={Spline} label="Boundary Walls" active={mode === 'wall' && drawTarget === 'boundary'} onClick={() => pickDraw('boundary', 'wall')} title="Click each outside corner of the floor; click the first corner to close" />
+            <Tile icon={SquarePlus}
+              label={leftoverSelected ? 'Leftover → Room' : 'Leftover → Rooms'}
+              disabled={!hasBoundary || !leftoverCount}
+              onClick={onLeftoverToRooms}
+              title={leftoverSelected ? 'Make the clicked leftover area a room' : 'Make every leftover area on this floor a room'} />
+            <Tile icon={Trash2} label="Remove Boundary" disabled={!hasBoundary} onClick={onRemoveBoundary} title="Remove this floor's boundary (rooms stay)" />
+          </Grid>
+          {hasBoundary && (
+            <Hint>
+              {leftoverCount
+                ? `Unassigned: ${Math.round(leftoverSqFt)} sq ft${leftoverCount > 1 ? ` in ${leftoverCount} areas` : ''}.`
+                : 'The whole boundary is covered by rooms.'}
+            </Hint>
+          )}
+        </>
+      );
+      break;
+    case 'draw':
+      body = (
+        <>
+          <Grid>
+            <Tile icon={Wand2} label={autoBusy ? 'Reading plan…' : 'Auto Room'}
+              active={mode === 'draw' && drawTarget === 'auto'}
+              disabled={!hasUnderlay || autoBusy}
+              onClick={() => pickDraw('auto', 'draw')}
+              title={!hasUnderlay ? 'Load a plan (Import) first' : 'Click inside a room on the plan to fill it out to its walls, or drag a box around it for an open area'} />
+            <Tile icon={Lasso} label="Auto Outline"
+              active={mode === 'wall' && drawTarget === 'auto-outline'}
+              disabled={!hasUnderlay || autoBusy}
+              onClick={() => pickDraw('auto-outline', 'wall')}
+              title={!hasUnderlay ? 'Load a plan (Import) first' : 'Click around the room\'s corners (roughly), then the first corner again; the room is read from the plan inside your outline'} />
+            <Tile icon={Footprints} label="Auto Stairs"
+              active={mode === 'draw' && drawTarget === 'auto-stairs'}
+              disabled={!hasUnderlay || autoBusy}
+              onClick={() => pickDraw('auto-stairs', 'draw')}
+              title={!hasUnderlay ? 'Load a plan (Import) first' : 'Like Auto Room, for a stairway: click it or box it; treads are drawn every 12"'} />
+            <Tile icon={WindowIcon} label="Window" active={activeOpening === 'window'} onClick={() => pickOpening('window')} title="Drag a box around a window on the plan, or click an outside wall" />
+            <Tile icon={DoorIcon} label="Door" active={activeOpening === 'door'} onClick={() => pickOpening('door')} title="Drag a box around a door on the plan, or click an outside wall" />
+          </Grid>
+        </>
+      );
+      break;
+    case 'edit':
+      body = (
+        <>
+          <Grid>
+            <Tile icon={EditPointsIcon} label="Edit Points" active={mode === 'edit-points'} disabled={!hasRooms} onClick={() => pickMode('edit-points')} title="Drag a room's corners or walls" />
+            <Tile icon={Layers} label={`Combine${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canCombine} onClick={onCombine} title="Merge the selected touching rooms into one" />
+            <Tile icon={Minus} label={`Subtract${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canSubtract} onClick={onSubtract} title="Cut the selected rooms out of the first one" />
+            <Tile icon={TriangleRight} label="Edit Angle" active={mode === 'angle-edit'} disabled={!hasRooms} onClick={() => pickMode('angle-edit')} title="Click two walls that meet at a corner, then type the angle between them" />
+          </Grid>
+        </>
+      );
+      break;
+    case 'measure':
+      body = (
+        <Grid>
+          <Tile icon={DimensionIcon} label="Dimension" active={mode === 'boundary-dimension'} onClick={() => pickMode('boundary-dimension')}
+            title="Press, drag and release for each outside wall, end to end around the house (Shift keeps it straight)." />
+          <Tile icon={DimsToRoomIcon} label="Dimensions → Room" disabled={!canConvertBoundary} onClick={onConvertBoundaryToRoom}
+            title="Turn a closed loop of dimensions into a room (the dimensions are removed)" />
+          <Tile icon={AngleIcon} label="Angle" active={mode === 'angle-measure'} onClick={() => pickMode('angle-measure')}
+            title="Measure an angle: click two lines, then click in the corner to place it" />
+        </Grid>
+      );
+      break;
+    default:
+      body = null;
+  }
+
+  if (p.layout === 'row') {
+    return (
+      <RowLayout.Provider value>
+        <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-2 py-1 shadow-sm">
+          <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto [&_p]:hidden [&>div]:flex [&>div]:shrink-0 [&>div]:items-center [&>div]:gap-1.5 [&>div]:space-y-0 [&>div]:py-1">{body}</div>
+          <div className="shrink-0"><HelpButton title={cat.label} items={HELP[cat.id]} /></div>
+        </div>
+      </RowLayout.Provider>
+    );
+  }
+  return (
+    <div className="rounded-lg border border-border bg-card p-3 shadow-sm space-y-2">
+      <div className="flex items-center">
+        <h3 className="flex items-center gap-1.5 font-heading text-sm font-bold uppercase tracking-wide text-foreground">
+          <cat.icon className="h-4 w-4 text-secondary" /> {cat.label}
+        </h3>
+        <HelpButton title={cat.label} items={HELP[cat.id]} />
+      </div>
+      {body}
+    </div>
+  );
+}
