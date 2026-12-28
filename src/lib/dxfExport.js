@@ -14,6 +14,9 @@
 //   DOORS    each door or glass door, the same way
 //   OPENINGS doorways with no door
 //   ROOMS    room names and areas
+//   FRAME    two half-inch marks just past the bottom-left and top-right
+//            corners: Wrightsoft drops lines lying on the outer edge of
+//            what it reads, so the marks make that edge, clear of the walls
 import { getOutlinePoints } from '@/components/draw/unionOutline';
 
 const LAYERS = [
@@ -22,6 +25,7 @@ const LAYERS = [
   ['DOORS', 30], // orange
   ['OPENINGS', 8], // grey
   ['ROOMS', 3], // green
+  ['FRAME', 8], // grey: the two corner marks
 ];
 
 // A room's corners in grid cells, in wall order (the order windows and doors
@@ -150,6 +154,9 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
   // some importers (Wrightsoft among them) treat the extents as the edge of
   // the sheet and can leave out a wall lying exactly on it.
   const PAD = 24;
+  // The corner marks (see FRAME above), two feet out from the drawing.
+  line('FRAME', minX - PAD, maxY + PAD, minX - PAD + 0.5, maxY + PAD);
+  line('FRAME', maxX + PAD - 0.5, minY - PAD, maxX + PAD, minY - PAD);
 
   const out = [];
   out.push('0', 'SECTION', '2', 'HEADER',
