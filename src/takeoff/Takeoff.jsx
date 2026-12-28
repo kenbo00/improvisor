@@ -331,9 +331,11 @@ export default function Takeoff() {
   const [history, setHistory] = useState({ past: [], future: [] });
 
   // Records the current canvas state so a later mutation can be undone.
-  const commit = useCallback(() => {
+  // `extra` adds fields to this one step (Auto Boundary keeps the plan's place,
+  // the grid size and the tool, so its Undo puts all of them back).
+  const commit = useCallback((extra = null) => {
     setHistory((h) => ({
-      past: [...h.past, { rooms, dimensions, angleDimensions, floors, openings, floorBoundaries }].slice(-50),
+      past: [...h.past, { rooms, dimensions, angleDimensions, floors, openings, floorBoundaries, ...(extra || {}) }].slice(-50),
       future: [],
     }));
   }, [rooms, dimensions, angleDimensions, floors, openings, floorBoundaries]);
@@ -577,7 +579,7 @@ export default function Takeoff() {
         toast({ title: 'No outline found there', description: 'Click inside the building or just outside its walls, on the plan. Or use Boundary Box or Boundary Walls.' });
         return;
       }
-      commit();
+      commit({ view: viewNow(), tool: { category: 'boundary', target: 'auto-boundary', mode: 'draw' } });
       setBoundaryAndFit(floorId, clean);
       setSelectedLeftover(null);
       // Next step: the rooms, with Auto Room.
@@ -2719,6 +2721,21 @@ export default function Takeoff() {
   // Floors dragged into a new order in the Floor Manager.
   const reorderFloors = (next) => setFloors(next);
 
+  // The plan's place on each floor and the grid size (what Auto Boundary's fit changes).
+  const viewNow = () => ({
+    cols: gridCols, rows: gridRows,
+    plans: Object.fromEntries(Object.entries(underlays).filter(([, u]) => u).map(([fid, u]) => [fid, { xFt: u.xFt, yFt: u.yFt }])),
+  });
+  const restoreView = (v) => {
+    if (!v) return;
+    setGridCols(v.cols);
+    setGridRows(v.rows);
+    setUnderlays((prev) => Object.fromEntries(Object.entries(prev).map(([fid, u]) => [fid, u && v.plans?.[fid] ? { ...u, ...v.plans[fid] } : u])));
+    setPendingCenter(true);
+  };
+  const viewRef = useRef(viewNow);
+  viewRef.current = viewNow;
+
   // Undo: restore the last snapshot and push the current state onto redo.
   const undo = useCallback(() => {
     setHistory((h) => {
@@ -2739,7 +2756,11 @@ export default function Takeoff() {
       setSelectedAngleDimensionId(null); setSelectedAngleDimensionIds([]);
       setSelectedOpeningId(null); setSelectedOpeningIds([]);
       if (prev.underlayBack) restoreUnderlay(prev.underlayBack);
-      return { past, future: [{ rooms, dimensions, angleDimensions, floors, openings, floorBoundaries, ...(prev.underlayBack ? { underlayGone: prev.underlayBack } : {}) }, ...h.future].slice(0, 50) };
+      // Auto Boundary: the plan, grid and tool go back too, ready to try again.
+      const view = prev.view ? viewRef.current() : null;
+      restoreView(prev.view);
+      if (prev.tool) { setToolCategory(prev.tool.category); setDrawTarget(prev.tool.target); setMode(prev.tool.mode); }
+      return { past, future: [{ rooms, dimensions, angleDimensions, floors, openings, floorBoundaries, ...(prev.underlayBack ? { underlayGone: prev.underlayBack } : {}), ...(view ? { view } : {}) }, ...h.future].slice(0, 50) };
     });
   }, [rooms, dimensions, angleDimensions, floors, openings, floorBoundaries]);
 
@@ -2769,7 +2790,9 @@ export default function Takeoff() {
       setSelectedAngleDimensionId(null); setSelectedAngleDimensionIds([]);
       setSelectedOpeningId(null); setSelectedOpeningIds([]);
       if (next.underlayGone) dropUnderlayAgain(next.underlayGone);
-      return { past: [...h.past, { rooms, dimensions, angleDimensions, floors, openings, floorBoundaries, ...(next.underlayGone ? { underlayBack: next.underlayGone } : {}) }].slice(-50), future };
+      const view = next.view ? viewRef.current() : null;
+      restoreView(next.view);
+      return { past: [...h.past, { rooms, dimensions, angleDimensions, floors, openings, floorBoundaries, ...(next.underlayGone ? { underlayBack: next.underlayGone } : {}), ...(view ? { view, tool: { category: 'boundary', target: 'auto-boundary', mode: 'draw' } } : {}) }].slice(-50), future };
     });
   }, [rooms, dimensions, angleDimensions, floors, openings, floorBoundaries]);
 
