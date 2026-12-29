@@ -25,7 +25,7 @@ import SimpleModal from '@/components/draw/SimpleModal';
 import ToolCard from '@/components/draw/ToolCard';
 import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
-import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText } from '@/lib/autoRooms';
+import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText, pickRoomName } from '@/lib/autoRooms';
 import { pointInPoly } from '@/components/draw/roomGeometry';
 import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, readDrawingText, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
@@ -934,7 +934,49 @@ export default function Takeoff() {
     if (fit.inside) offerSubtract(newId, pts);
     setSelectedRoomId(newId);
     setSelectedRoomIds([]);
+    // Corners: name the room from the plan's label inside it, and add the
+    // windows and doors on its walls.
+    if (drawTarget === 'corners') readCornerRoom(newId, pts, activeFloorId);
     // The drawing tool stays on, for the next room, until another is chosen.
+  };
+
+  // After a room is drawn with Corners: its name from the plan (the label
+  // inside it) and the windows, doors and open walls on its walls. Part of the
+  // same Undo step as the room.
+  const readCornerRoom = async (id, pts, floorId) => {
+    const u = underlays[floorId];
+    if (!u?.src) return;
+    try {
+      const file = underlayFiles.current[floorId];
+      const text = file && isPdfFile(file) && u.ptsPerPx ? await pdfPageText(file, u.page, u.ptsPerPx, loadPdfJs) : [];
+      const items = text.map((t) => ({ ...t, size: t.size * u.ftPerPx, x: u.xFt + t.x * u.ftPerPx, y: u.yFt + t.y * u.ftPerPx }))
+        .filter((t) => pointInPoly(t.x / cellWidthFt, t.y / cellHeightFt, pts));
+      const name = pickRoomName(items);
+      const cs = pts.map((q) => q.col), rs = pts.map((q) => q.row);
+      const box = { col: Math.min(...cs), row: Math.min(...rs), w: Math.max(...cs) - Math.min(...cs), h: Math.max(...rs) - Math.min(...rs) };
+      const others = roomsRef.current.filter((r) => r.floorId === floorId && r.visible !== false && r.id !== id);
+      const [found] = await autoRoomsFromUnderlay({
+        underlay: u, boundary: floorBoundaries[floorId] || null, box, text,
+        existing: others.flatMap((r) => roomPolygons(r, getOutlinePoints)),
+        openingsOn: [{ id, pts }],
+        grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
+      });
+      if (name) {
+        setRooms((prev) => {
+          const room = prev.find((r) => r.id === id);
+          if (!room || !/^Room \d+$/.test(room.label)) return prev; // renamed already
+          const taken = new Set(prev.filter((r) => r.id !== id).map((r) => r.label));
+          let label = name;
+          for (let n = 2; taken.has(label); n++) label = `${name} ${n}`;
+          return prev.map((r) => (r.id === id ? { ...r, label } : r));
+        });
+      }
+      if (found?.windows?.length) {
+        setOpenings((prev) => [...prev, ...openingsOnto(id, pts, found.windows, floorId, others, prev)]);
+      }
+    } catch {
+      // Reading the plan is a bonus here: the room stands as drawn.
+    }
   };
 
 

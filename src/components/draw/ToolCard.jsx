@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import {
   Layers, Minus, Ruler, FileImage, House, SquarePen,
-  SquareDashed, Spline, SquarePlus, Trash2, Wand2, Footprints, Lasso, Info, TriangleRight, ScanLine, DoorOpen,
+  SquareDashed, Spline, SquarePlus, Trash2, Wand2, Footprints, Lasso, Info, TriangleRight, ScanLine, DoorOpen, Frame,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { WindowIcon, DoorIcon, DimensionIcon, DimsToRoomIcon } from '@/components/draw/RoomToolIcons';
@@ -92,6 +92,7 @@ const HELP = {
     ['Window / Door', 'Drag a box around one on the plan to size it from the plan, or click an outside wall.'],
     ['Auto Scan', 'Finds every room inside the boundary in one go (rooms you already drew stay as they are). Then fix what it got wrong: Combine split rooms, Auto Room any it missed, Delete or Undo.'],
     ['Auto Room', 'Click inside a room on the plan and it fills out to the walls, or drag a box around an open area.'],
+    ['Corners', 'Click each corner of a room, then the first corner again: the room is exactly what you clicked, its walls straight across or up and down (snapped to the walls nearby). It takes the name on the plan and its windows and doors. Do the hard rooms this way first; Auto Scan leaves rooms already drawn alone.'],
     ['Auto Outline', 'For an odd-shaped room: click roughly around its corners, then the first corner again; the room is read from the plan inside your outline.'],
     ['Auto Stairs', 'Like Auto Room, for a stairway: click it or box it. Treads are drawn every 12".'],
     ['Auto Openings', 'Once the rooms are made, drag a box over windows and doors on the plan: the ones found go on the rooms they\'re on. Openings a room already has are left alone. Auto Scan and Auto Room add the ones they find too.'],
@@ -235,6 +236,11 @@ export default function ToolCard(p) {
               disabled={!hasUnderlay || autoBusy}
               onClick={() => pickDraw('auto', 'draw')}
               title={!hasUnderlay ? 'Load a plan (Import) first' : 'Click inside a room on the plan to fill it out to its walls, or drag a box around it for an open area'} />
+            <Tile icon={Frame} label="Corners"
+              active={mode === 'wall' && drawTarget === 'corners'}
+              disabled={autoBusy}
+              onClick={() => pickDraw('corners', 'wall')}
+              title="Click each corner of a room; walls run straight across or up and down. Click the first corner again to finish. The room is named from the plan, and its windows and doors are added" />
             <Tile icon={Lasso} label="Auto Outline"
               active={mode === 'wall' && drawTarget === 'auto-outline'}
               disabled={!hasUnderlay || autoBusy}

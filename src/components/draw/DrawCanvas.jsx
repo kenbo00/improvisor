@@ -124,7 +124,9 @@ export default function DrawCanvas({
   // → cursor) so the toolbar readout shows the wall length, not a bounding
   // box. Diagonals use the true Euclidean length in feet.
   useEffect(() => {
-    if (mode !== 'wall' || !wallPts.length) return;
+    if (mode !== 'wall') return;
+    // A finished outline clears the wall-length readout.
+    if (!wallPts.length) { onDragSize?.(null); return; }
     const last = wallPts[wallPts.length - 1];
     const target = wallCursor || last;
     const dCol = target.col - last.col;
@@ -620,8 +622,9 @@ export default function DrawCanvas({
   const wallPoint = (e) => {
     const sp = smartSnap(e);
     const last = wallPts[wallPts.length - 1];
-    // Shift: straight across or straight up and down from the last corner.
-    if (last && e.shiftKey) {
+    // Shift (or Corners, which only draws square rooms): straight across or
+    // straight up and down from the last corner.
+    if (last && (e.shiftKey || drawTarget === 'corners')) {
       const raw = toGridFloat(e);
       const across = Math.abs((raw.col - last.col) * cellWidthFt) >= Math.abs((raw.row - last.row) * cellHeightFt);
       return across
@@ -1827,6 +1830,24 @@ export default function DrawCanvas({
     if (mode === 'draw') return;
     if (mode === 'pan') return;
     if (mode === 'wall') {
+      // Corners: a click near the first corner closes the room, with one more
+      // corner put in if needed so the last two walls stay square.
+      if (drawTarget === 'corners' && wallPts.length >= 3) {
+        const first = wallPts[0], last = wallPts[wallPts.length - 1], prev = wallPts[wallPts.length - 2];
+        const sp = smartSnap(e);
+        if (Math.hypot((sp.col - first.col) * cellWidthFt, (sp.row - first.row) * cellHeightFt) < 1.25) {
+          const pts = [...wallPts];
+          const lined = Math.abs(last.col - first.col) < 1e-6 || Math.abs(last.row - first.row) < 1e-6;
+          if (!lined) {
+            // The last wall ran across: turn up or down to the first corner's row.
+            const lastAcross = Math.abs(prev.row - last.row) < 1e-6;
+            pts.push(lastAcross ? { col: last.col, row: first.row } : { col: first.col, row: last.row });
+          }
+          onAddWallRoom?.(pts);
+          setWallPts([]);
+          return;
+        }
+      }
       const { col, row } = wallPoint(e);
       // Click the first vertex (within half a cell) to close and create the room.
       if (wallPts.length >= 3) {
@@ -2329,7 +2350,7 @@ export default function DrawCanvas({
         const stretchable = selected && (mode === 'select'
           || (mode === 'draw' && (drawTarget === 'auto' || drawTarget === 'auto-stairs') && selectedRoomId === room.id)
           // Auto Outline: the room just made, until the next outline starts.
-          || (mode === 'wall' && drawTarget === 'auto-outline' && !wallPts.length && selectedRoomId === room.id));
+          || (mode === 'wall' && (drawTarget === 'auto-outline' || drawTarget === 'corners') && !wallPts.length && selectedRoomId === room.id));
         // Use the floor's assigned color for the room fill & stroke so each
         // floor reads as its own layer; selection still uses the accent color
         // for the outline so a selected room is obvious even when faded.
