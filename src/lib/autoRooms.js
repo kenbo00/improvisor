@@ -1664,7 +1664,26 @@ export async function autoBoundaryFromUnderlay(args) {
   // Walls first. If the outside gets in that way (wide windows drawn as a gap
   // in a thick wall with thin glass lines across it, as load programs draw
   // them), look again with straight thin lines counted as wall too.
-  return (await boundaryFrom(args, false)) || boundaryFrom(args, true);
+  const first = (await boundaryFrom(args, false)) || (await boundaryFrom(args, true));
+  // A second look that keeps well clear of the walls (it can't get through a
+  // gap under about 7 ft, whatever the wall finder made of a window's glass
+  // lines). If the outside got into the house the first time, through a wide
+  // window or slider, this one finds the whole house: take it when it's
+  // clearly bigger and holds the first.
+  const wide = await boundaryFrom(args, false, 3.5);
+  if (!wide) return first;
+  if (!first) return wide;
+  const area = (pts) => Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p.col * q.row - q.col * p.row; }, 0)) / 2;
+  const inPoly = (P, poly) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j];
+      if ((a.row > P.row) !== (b.row > P.row) && P.col < ((b.col - a.col) * (P.row - a.row)) / (b.row - a.row) + a.col) c = !c;
+    }
+    return c;
+  };
+  const cx = first.reduce((a, p) => a + p.col, 0) / first.length, cy = first.reduce((a, p) => a + p.row, 0) / first.length;
+  return area(wide) > 1.15 * area(first) && inPoly({ col: cx, row: cy }, wide) ? wide : first;
 }
 
 // A heavy single line up to this thick (about 3.5") is a wall drawn as a line.
@@ -1672,8 +1691,9 @@ const SINGLE_LINE_WALL_FT = 0.3;
 
 // One try at the building's outline from a click: flood the space round the
 // building (or the building itself) and trace its edge. withLines: also
-// count thin straight lines as wall.
-async function boundaryFrom({ underlay, grid, point, text = [] }, withLines) {
+// count thin straight lines as wall. clearFt: how far from the walls the
+// fill keeps (default 1.25 ft, so it can't squeeze through a doorway).
+async function boundaryFrom({ underlay, grid, point, text = [] }, withLines, clearFt = null) {
   const { cellWidthFt: cwFt, cellHeightFt: chFt } = grid;
   const stepFt = 0.5;
   const sheetW = underlay.widthPx * underlay.ftPerPx, sheetH = underlay.heightPx * underlay.ftPerPx;
@@ -1756,7 +1776,7 @@ async function boundaryFrom({ underlay, grid, point, text = [] }, withLines) {
   // Thicken the walls so smaller breaks close too (chamfer units: 3 per px).
   // With thin lines counted the gaps are closed already, and a plan drawn
   // tight to the sheet's border must not join up with it.
-  const R = Math.round((withLines ? 0.5 : 1.25) * pxPerFt) * 3;
+  const R = Math.round((clearFt ?? (withLines ? 0.5 : 1.25)) * pxPerFt) * 3;
   const dW = distance(walls, w, h);
   const sx = Math.round((point.col * cwFt - ox) / res), sy = Math.round((point.row * chFt - oy) / res);
   if (sx < 0 || sy < 0 || sx >= w || sy >= h) return null;
