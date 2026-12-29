@@ -555,3 +555,57 @@ export function joinTouching(polys) {
   }
   return null;
 }
+
+/**
+ * Split a room outline into rectangles, biggest first, that together cover it:
+ * an L-shaped room becomes two rectangles, a T three. Each comes back as four
+ * corners [{ col, row }] going round. Pieces under minArea (grid cells²) are
+ * left out. A slanted wall is followed in steps of the outline's own corners,
+ * so only square-cornered outlines split exactly.
+ */
+export function rectanglePieces(pts, minArea = 0) {
+  if (!pts || pts.length < 3) return [];
+  // The outline's corner positions cut the plane into a grid of cells.
+  const uniq = (vals) => [...new Set(vals.map((v) => Math.round(v * 1e6) / 1e6))].sort((a, b) => a - b);
+  const xs = uniq(pts.map((p) => p.col)), ys = uniq(pts.map((p) => p.row));
+  const nx = xs.length - 1, ny = ys.length - 1;
+  if (nx < 1 || ny < 1) return [];
+  // Is point (x, y) inside the outline? (even-odd)
+  const inside = (x, y) => {
+    let c = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const a = pts[i], b = pts[j];
+      if ((a.row > y) !== (b.row > y) && x < ((b.col - a.col) * (y - a.row)) / (b.row - a.row) + a.col) c = !c;
+    }
+    return c;
+  };
+  const open = [];
+  for (let j = 0; j < ny; j++) {
+    open.push([]);
+    for (let i = 0; i < nx; i++) open[j].push(inside((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2));
+  }
+  const out = [];
+  for (;;) {
+    // The biggest rectangle of cells still open (by area, not cell count).
+    let best = null;
+    for (let j0 = 0; j0 < ny; j0++) {
+      for (let i0 = 0; i0 < nx; i0++) {
+        if (!open[j0][i0]) continue;
+        let iMax = nx;
+        for (let j1 = j0; j1 < ny && open[j1][i0]; j1++) {
+          let i1 = i0;
+          while (i1 < iMax && open[j1][i1]) i1++;
+          iMax = i1;
+          const area = (xs[iMax] - xs[i0]) * (ys[j1 + 1] - ys[j0]);
+          if (!best || area > best.area) best = { area, i0, i1: iMax, j0, j1: j1 + 1 };
+        }
+      }
+    }
+    if (!best) break;
+    for (let j = best.j0; j < best.j1; j++) for (let i = best.i0; i < best.i1; i++) open[j][i] = false;
+    if (best.area < minArea) continue;
+    const c0 = xs[best.i0], c1 = xs[best.i1], r0 = ys[best.j0], r1 = ys[best.j1];
+    out.push([{ col: c0, row: r0 }, { col: c1, row: r0 }, { col: c1, row: r1 }, { col: c0, row: r1 }]);
+  }
+  return out;
+}

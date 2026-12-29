@@ -19,13 +19,13 @@ import { interiorAngle, setCornerAngle } from '@/lib/cornerAngle';
 import OpeningEditDialog from '@/components/draw/OpeningEditDialog';
 import OpeningContextMenu from '@/components/draw/OpeningContextMenu';
 import { getOutlinePoints } from '@/components/draw/unionOutline';
-import { subtractAll, cleanPolygon, joinTouching, polygonArea, roomPolygons, snapEdgesToWalls } from '@/lib/polygonOps';
+import { subtractAll, cleanPolygon, joinTouching, polygonArea, rectanglePieces, roomPolygons, snapEdgesToWalls } from '@/lib/polygonOps';
 import SimpleModal from '@/components/draw/SimpleModal';
 
 import ToolCard from '@/components/draw/ToolCard';
 import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
-import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText, pickRoomName } from '@/lib/autoRooms';
+import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText } from '@/lib/autoRooms';
 import { pointInPoly } from '@/components/draw/roomGeometry';
 import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, readDrawingText, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
@@ -629,11 +629,20 @@ export default function Takeoff() {
         underlay: u, boundary: floorBoundaries[floorId], existing, text,
         grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
       });
-      // Tiny scraps (under 10 sq ft) are left out.
+      // Rooms come out as rectangles only: an L or odd shape is split into
+      // rectangles, which are easy to stretch and Combine. Scraps (under
+      // 10 sq ft, or under 1'-6" wide) are left out.
       const cellSqFt = cellWidthFt * cellHeightFt;
       const usable = found
         .map((f) => f?.pts && { ...f, pts: fitAroundExisting(snapToWalls(f.pts, 1), floorId).pts })
-        .filter((f) => f?.pts?.length >= 3 && polygonArea(f.pts) * cellSqFt >= 10);
+        .filter((f) => f?.pts?.length >= 3)
+        .flatMap((f) => rectanglePieces(f.pts, 10 / cellSqFt)
+          // The room's name goes on its biggest piece.
+          .map((pts, i) => ({ ...f, pts, name: i === 0 ? f.name : '' })))
+        .filter((f) => {
+          const wFt = (f.pts[1].col - f.pts[0].col) * cellWidthFt, hFt = (f.pts[2].row - f.pts[1].row) * cellHeightFt;
+          return Math.min(wFt, hFt) >= 1.5;
+        });
       if (!usable.length) {
         toast({ title: 'No rooms found', description: 'Nothing room-shaped turned up inside the boundary. Click rooms one at a time with Auto Room instead.' });
         return;
@@ -653,7 +662,7 @@ export default function Takeoff() {
       setOpenings(openingsNow);
       setSelectedLeftover(null);
       setSelectedRoomId(added[0]); setSelectedRoomIds(added.slice(1));
-      toast({ title: `Found ${added.length} room${added.length === 1 ? '' : 's'}`, description: 'Check them over: Combine rooms that were split, click any missed with Auto Room, Delete what\u2019s wrong, or Undo.' });
+      toast({ title: `Found ${added.length} room${added.length === 1 ? '' : 's'}`, description: 'Every room is a rectangle: stretch walls to fit, Combine pieces of one room, Delete what\u2019s wrong, or Undo.' });
     } catch (err) {
       toast({ title: 'Auto Scan failed', description: err?.message || 'Could not read the plan.', variant: 'destructive' });
     } finally {
@@ -934,49 +943,7 @@ export default function Takeoff() {
     if (fit.inside) offerSubtract(newId, pts);
     setSelectedRoomId(newId);
     setSelectedRoomIds([]);
-    // Corners: name the room from the plan's label inside it, and add the
-    // windows and doors on its walls.
-    if (drawTarget === 'corners') readCornerRoom(newId, pts, activeFloorId);
     // The drawing tool stays on, for the next room, until another is chosen.
-  };
-
-  // After a room is drawn with Corners: its name from the plan (the label
-  // inside it) and the windows, doors and open walls on its walls. Part of the
-  // same Undo step as the room.
-  const readCornerRoom = async (id, pts, floorId) => {
-    const u = underlays[floorId];
-    if (!u?.src) return;
-    try {
-      const file = underlayFiles.current[floorId];
-      const text = file && isPdfFile(file) && u.ptsPerPx ? await pdfPageText(file, u.page, u.ptsPerPx, loadPdfJs) : [];
-      const items = text.map((t) => ({ ...t, size: t.size * u.ftPerPx, x: u.xFt + t.x * u.ftPerPx, y: u.yFt + t.y * u.ftPerPx }))
-        .filter((t) => pointInPoly(t.x / cellWidthFt, t.y / cellHeightFt, pts));
-      const name = pickRoomName(items);
-      const cs = pts.map((q) => q.col), rs = pts.map((q) => q.row);
-      const box = { col: Math.min(...cs), row: Math.min(...rs), w: Math.max(...cs) - Math.min(...cs), h: Math.max(...rs) - Math.min(...rs) };
-      const others = roomsRef.current.filter((r) => r.floorId === floorId && r.visible !== false && r.id !== id);
-      const [found] = await autoRoomsFromUnderlay({
-        underlay: u, boundary: floorBoundaries[floorId] || null, box, text,
-        existing: others.flatMap((r) => roomPolygons(r, getOutlinePoints)),
-        openingsOn: [{ id, pts }],
-        grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
-      });
-      if (name) {
-        setRooms((prev) => {
-          const room = prev.find((r) => r.id === id);
-          if (!room || !/^Room \d+$/.test(room.label)) return prev; // renamed already
-          const taken = new Set(prev.filter((r) => r.id !== id).map((r) => r.label));
-          let label = name;
-          for (let n = 2; taken.has(label); n++) label = `${name} ${n}`;
-          return prev.map((r) => (r.id === id ? { ...r, label } : r));
-        });
-      }
-      if (found?.windows?.length) {
-        setOpenings((prev) => [...prev, ...openingsOnto(id, pts, found.windows, floorId, others, prev)]);
-      }
-    } catch {
-      // Reading the plan is a bonus here: the room stands as drawn.
-    }
   };
 
 
