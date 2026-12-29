@@ -914,7 +914,11 @@ export default function Takeoff() {
   // in the Boundary tools) an inner boundary, a dashed outline of one room
   // that Auto Scan turns into that room, named from the plan, with its
   // windows and doors.
-  const newRoomKind = (prev) => (drawTarget === 'inner'
+  // Once the floor has its outside boundary, Boundary Box and Boundary
+  // Walls draw inner boundaries (they never replace the outside one; Auto
+  // Boundary or Remove Boundary does that).
+  const drawingInner = drawTarget === 'inner' || (drawTarget === 'boundary' && !!floorBoundaries[activeFloorId]?.length);
+  const newRoomKind = (prev) => (drawingInner
     ? { guide: true, label: `Inner ${prev.filter((r) => r.guide).length + 1}` }
     : { label: `Room ${prev.length + 1}` });
   const addRoom = ({ col, row, w, h }) => {
@@ -948,7 +952,7 @@ export default function Takeoff() {
       return;
     }
     if (w < 1 || h < 1) return;
-    if (drawTarget === 'boundary') {
+    if (drawTarget === 'boundary' && !drawingInner) {
       setBoundaryOutline([{ col, row }, { col: col + w, row }, { col: col + w, row: row + h }, { col, row: row + h }]);
       return;
     }
@@ -966,7 +970,7 @@ export default function Takeoff() {
       ...prev,
       { id: newId, ...box, ...(isRect(pts) ? {} : { polyPts: pts }), ...newRoomKind(prev), dimWOffset: -1.5, dimHOffset: -1.5, floorId: activeFloorId },
     ]);
-    if (fit.inside && drawTarget !== 'inner') offerSubtract(newId, pts);
+    if (fit.inside && !drawingInner) offerSubtract(newId, pts);
     setSelectedRoomId(newId);
     setSelectedRoomIds([]);
     // The drawing tool stays on, for the next room, until another is chosen.
@@ -979,7 +983,7 @@ export default function Takeoff() {
   // the shape is rendered and hit-tested from polyPts.
   const addWallRoom = (pts) => {
     if (!pts || pts.length < 3) return;
-    if (drawTarget === 'boundary') { setBoundaryOutline(pts); return; }
+    if (drawTarget === 'boundary' && !drawingInner) { setBoundaryOutline(pts); return; }
     if (drawTarget === 'auto-outline') {
       // Auto Outline: the traced outline marks the room; it's read from the
       // plan inside it (snapping to the walls near the outline). The tool
@@ -1005,7 +1009,7 @@ export default function Takeoff() {
         dimWOffset: -1.5, dimHOffset: -1.5, floorId: activeFloorId,
       },
     ]);
-    if (fit.inside && drawTarget !== 'inner') offerSubtract(newId, pts);
+    if (fit.inside && !drawingInner) offerSubtract(newId, pts);
     setSelectedRoomId(newId);
     setSelectedRoomIds([]);
     // The drawing tool stays on, for the next room, until another is chosen.
@@ -3685,7 +3689,7 @@ export default function Takeoff() {
           onRoomDragStart={startRoomDrag}
           onRenameRoom={renameRoom}
           onAddWallRoom={addWallRoom}
-          drawingBoundary={drawTarget === 'boundary'}
+          drawingBoundary={drawTarget === 'boundary' && !drawingInner}
           drawTarget={drawTarget}
           floorBoundaries={floorBoundaries}
           editBoundary={toolCategory === 'boundary'}
