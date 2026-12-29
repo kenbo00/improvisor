@@ -2092,7 +2092,62 @@ async function boundaryFrom({ underlay, grid, point, text = [] }, withLines, cle
   // The outline is traced in half-foot steps; put each side back on the
   // walls' outer face as found at full detail, so a 56' wall measures 56',
   // not 56'-6".
-  const ft = outline.map(([cx, cy]) => ({ x: ox + cx * stepFt, y: oy + cy * stepFt }));
+  // A box stuck onto the outside of the house (an entry step or stoop, a
+  // landing, a section marker drawn against the wall) is outside the
+  // boundary when the house's wall runs straight across its base: the outline
+  // then goes along the wall instead. A bay or bump-out opens into the house
+  // (no wall across its base) and stays. Up to 6 ft deep.
+  const wallAcross = (A, D) => {
+    const horiz = Math.abs(A.y - D.y) < 1e-6;
+    const len = horiz ? Math.abs(D.x - A.x) : Math.abs(D.y - A.y);
+    if (len < 1) return false;
+    let hit = 0, tot = 0;
+    for (let f = 0.1; f <= 0.9 + 1e-9; f += 0.8 / 15) {
+      const X = A.x + (D.x - A.x) * f, Y = A.y + (D.y - A.y) * f;
+      tot++;
+      let on = false;
+      for (let d = -0.75; d <= 0.75 && !on; d += res) {
+        const xi = Math.round((horiz ? X : X + d) / res - ox / res), yi = Math.round((horiz ? Y + d : Y) / res - oy / res);
+        if (xi >= 0 && yi >= 0 && xi < w && yi < h && walls[yi * w + xi]) on = true;
+      }
+      if (on) hit++;
+    }
+    return hit >= 0.7 * tot;
+  };
+  const insidePoly = (P, poly) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j];
+      if ((a.y > P.y) !== (b.y > P.y) && P.x < ((b.x - a.x) * (P.y - a.y)) / (b.y - a.y) + a.x) c = !c;
+    }
+    return c;
+  };
+  const trimOutsideBumps = (poly) => {
+    let pts = poly.slice();
+    for (let guard = 0; guard < 20 && pts.length > 4; guard++) {
+      let cut = false;
+      const m = pts.length;
+      for (let i = 0; i < m && !cut; i++) {
+        const A = pts[i], B = pts[(i + 1) % m], C = pts[(i + 2) % m], D = pts[(i + 3) % m];
+        const ab = Math.hypot(B.x - A.x, B.y - A.y), cd = Math.hypot(D.x - C.x, D.y - C.y);
+        // A and D on one line, parallel to B-C, with A-B and C-D the sides.
+        const baseH = Math.abs(A.y - D.y) < 1e-6 && Math.abs(B.y - C.y) < 1e-6;
+        const baseV = Math.abs(A.x - D.x) < 1e-6 && Math.abs(B.x - C.x) < 1e-6;
+        if (!(baseH || baseV) || ab > 6 || cd > 6 || Math.abs(ab - cd) > 1e-6 || ab < 0.5) continue;
+        const M = { x: (A.x + D.x) / 2, y: (A.y + D.y) / 2 }, N = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 };
+        if (!insidePoly({ x: (M.x + N.x) / 2, y: (M.y + N.y) / 2 }, pts)) continue; // a notch, not a bump
+        if (!wallAcross(A, D)) continue;
+        const keep = new Set([(i + 1) % m, (i + 2) % m]);
+        pts = pts.filter((_, k) => !keep.has(k));
+        cut = true;
+      }
+      if (!cut) break;
+    }
+    return pts;
+  };
+  let ft = outline.map(([cx, cy]) => ({ x: ox + cx * stepFt, y: oy + cy * stepFt }));
+  ft = trimOutsideBumps(ft);
+  if (ft.length < 3) return null;
   const n = ft.length;
   const lineInk = rawGray ? (i) => rawGray[i] < thr : (i) => ink[i] === 1;
   // Refine one straight side of the traced outline onto the walls' outer face.

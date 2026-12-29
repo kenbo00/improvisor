@@ -650,6 +650,12 @@ export default function Takeoff() {
         // (An outside wall with a big window in it is mostly glass: the
         // boundary, on its outer face, is what a side near it goes to.)
         gPts = gPts.map((g, k) => ({ ...g, pts: snapEdgesToWalls(onWalls[k], bnd, 2.5 / Math.min(cellWidthFt, cellHeightFt)) }));
+        // Never past the outside boundary (a line beyond the outside wall
+        // isn't this room's wall): the part inside it, the biggest piece.
+        gPts = gPts.map((g) => {
+          const inside = insideBoundary(g.pts, floorId).sort((a, b) => polygonArea(b) - polygonArea(a));
+          return { ...g, pts: inside[0] || g.pts };
+        });
       }
       // The scan reads the rest of the floor around them.
       const gIds = new Set(gPts.map((g) => g.id));
@@ -691,6 +697,48 @@ export default function Takeoff() {
         { col: 0.2 / cellWidthFt, row: 0.2 / cellHeightFt },
         // Never across a wall (a counter line or no line at all is fine).
         (a, b) => !found.wallAlong?.(a, b));
+      // Pieces of the floor with no wall between them (an open kitchen, its
+      // dining area, the strip by the stairs, the counter run) are one
+      // room: they're joined into one outline. Walls (drawn in black) keep
+      // rooms apart; a doorway leaves most of the wall, so it does too.
+      {
+        const tolC = 0.2 / cellWidthFt, tolR = 0.2 / cellHeightFt;
+        const boxOf = (f) => {
+          const cs = f.pts.map((q) => q.col), rs = f.pts.map((q) => q.row);
+          return { c0: Math.min(...cs), c1: Math.max(...cs), r0: Math.min(...rs), r1: Math.max(...rs) };
+        };
+        const parent = scanned.map((_, i) => i);
+        const root = (i) => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+        const boxes = scanned.map(boxOf);
+        for (let i = 0; i < scanned.length; i++) for (let j = i + 1; j < scanned.length; j++) {
+          const A = boxes[i], B = boxes[j];
+          let seg = null;
+          if (Math.abs(A.c1 - B.c0) <= tolC || Math.abs(B.c1 - A.c0) <= tolC) {
+            const c = Math.abs(A.c1 - B.c0) <= tolC ? A.c1 : A.c0;
+            const r0 = Math.max(A.r0, B.r0), r1 = Math.min(A.r1, B.r1);
+            if ((r1 - r0) * cellHeightFt >= 1) seg = [{ col: c, row: r0 }, { col: c, row: r1 }];
+          } else if (Math.abs(A.r1 - B.r0) <= tolR || Math.abs(B.r1 - A.r0) <= tolR) {
+            const r = Math.abs(A.r1 - B.r0) <= tolR ? A.r1 : A.r0;
+            const c0 = Math.max(A.c0, B.c0), c1 = Math.min(A.c1, B.c1);
+            if ((c1 - c0) * cellWidthFt >= 1) seg = [{ col: c0, row: r }, { col: c1, row: r }];
+          }
+          if (seg && !found.wallAlong?.(seg[0], seg[1])) parent[root(i)] = root(j);
+        }
+        const groups = new Map();
+        scanned.forEach((f, i) => { const r = root(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(f); });
+        const joined = [];
+        for (const list of groups.values()) {
+          if (list.length === 1) { joined.push(list[0]); continue; }
+          const outline = joinTouching(list.map((f) => f.pts));
+          if (!outline || outline.length < 3) { joined.push(...list); continue; }
+          list.sort((a, b) => polygonArea(b.pts) - polygonArea(a.pts));
+          const wins = [];
+          for (const f of list) for (const wi of f.windows || []) if (!wins.some((q) => Math.hypot(q.x - wi.x, q.y - wi.y) < 0.5)) wins.push(wi);
+          joined.push({ ...list[0], name: list.find((f) => f.name)?.name || '', pts: outline, windows: wins });
+        }
+        scanned.length = 0;
+        scanned.push(...joined);
+      }
       if (!scanned.length && !gPts.length) {
         toast({ title: 'No rooms found', description: 'Nothing room-shaped turned up inside the boundary. Click rooms one at a time with Auto Room instead.' });
         return;
