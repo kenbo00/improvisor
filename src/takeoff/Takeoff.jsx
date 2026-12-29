@@ -25,7 +25,7 @@ import SimpleModal from '@/components/draw/SimpleModal';
 import ToolCard from '@/components/draw/ToolCard';
 import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
-import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText, pickRoomName } from '@/lib/autoRooms';
+import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText, pickRoomName, snapOutlinesToWalls } from '@/lib/autoRooms';
 import { pointInPoly } from '@/components/draw/roomGeometry';
 import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, readDrawingText, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
@@ -639,7 +639,24 @@ export default function Takeoff() {
       await new Promise((r) => setTimeout(r, 30)); // let the busy state paint
       const file = underlayFiles.current[floorId];
       const text = file && isPdfFile(file) && u.ptsPerPx ? await pdfPageText(file, u.page, u.ptsPerPx, loadPdfJs) : [];
-      const existing = rooms.filter((r) => r.floorId === floorId && r.visible !== false).flatMap((r) => roomPolygons(r, getOutlinePoints));
+      // Inner boundaries traced on this floor (a few rooms, as guides): each
+      // side moved onto the nearest wall on the plan, so a rough trace lands
+      // on the real walls, and onto the outside boundary where it's close.
+      const guides = rooms.filter((r) => r.floorId === floorId && r.guide);
+      let gPts = guides.map((r) => ({ id: r.id, pts: getOutlinePoints(r) })).filter((g) => g.pts?.length >= 3);
+      if (gPts.length) {
+        const onWalls = await snapOutlinesToWalls({ underlay: u, grid: { cellWidthFt, cellHeightFt }, polys: gPts.map((g) => g.pts) });
+        const bnd = floorBoundaries[floorId] || [];
+        // (An outside wall with a big window in it is mostly glass: the
+        // boundary, on its outer face, is what a side near it goes to.)
+        gPts = gPts.map((g, k) => ({ ...g, pts: snapEdgesToWalls(onWalls[k], bnd, 2.5 / Math.min(cellWidthFt, cellHeightFt)) }));
+      }
+      // The scan reads the rest of the floor around them.
+      const gIds = new Set(gPts.map((g) => g.id));
+      const existing = [
+        ...rooms.filter((r) => r.floorId === floorId && r.visible !== false && !gIds.has(r.id)).flatMap((r) => roomPolygons(r, getOutlinePoints)),
+        ...gPts.map((g) => g.pts),
+      ];
       const found = await autoRoomsFromUnderlay({
         underlay: u, boundary: floorBoundaries[floorId], existing, text,
         grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
@@ -674,9 +691,7 @@ export default function Takeoff() {
         { col: 0.2 / cellWidthFt, row: 0.2 / cellHeightFt },
         // Never across a wall (a counter line or no line at all is fine).
         (a, b) => !found.wallAlong?.(a, b));
-      // Inner boundaries traced on this floor: each becomes its room.
-      const guides = rooms.filter((r) => r.floorId === floorId && r.guide);
-      if (!scanned.length && !guides.length) {
+      if (!scanned.length && !gPts.length) {
         toast({ title: 'No rooms found', description: 'Nothing room-shaped turned up inside the boundary. Click rooms one at a time with Auto Room instead.' });
         return;
       }
@@ -691,14 +706,13 @@ export default function Takeoff() {
         openingsNow = [...openingsNow, ...wins];
         added.push(room.id);
       }
-      if (guides.length) {
-        // Each inner boundary becomes a room just as traced, named from the
-        // plan's label inside it, with the windows and doors on its walls.
-        const gPts = guides.map((r) => ({ id: r.id, pts: getOutlinePoints(r) })).filter((g) => g.pts?.length >= 3);
+      if (gPts.length) {
+        // Each inner boundary becomes its room, as moved onto the walls,
+        // named from the plan's label inside it, with the windows and doors
+        // on its walls.
         const all = gPts.flatMap((g) => g.pts);
         const cs = all.map((q) => q.col), rs = all.map((q) => q.row);
         const gBox = { col: Math.min(...cs), row: Math.min(...rs), w: Math.max(...cs) - Math.min(...cs), h: Math.max(...rs) - Math.min(...rs) };
-        const gIds = new Set(gPts.map((g) => g.id));
         const gWins = gPts.length ? await autoRoomsFromUnderlay({
           underlay: u, boundary: floorBoundaries[floorId], box: gBox, text,
           existing: roomsNow.filter((r) => r.floorId === floorId && r.visible !== false && !gIds.has(r.id)).flatMap((r) => roomPolygons(r, getOutlinePoints)),
@@ -710,7 +724,11 @@ export default function Takeoff() {
           let label = name || `Room ${roomsNow.filter((r) => !r.guide).length + 1}`;
           for (let n = 2; taken.has(label); n++) label = `${name || 'Room'} ${n}`;
           taken.add(label);
-          roomsNow = roomsNow.map((r) => (r.id === g.id ? { ...r, guide: undefined, label } : r));
+          const gc = g.pts.map((q) => q.col), gr = g.pts.map((q) => q.row);
+          const shape = { col: Math.min(...gc), row: Math.min(...gr), w: Math.max(...gc) - Math.min(...gc), h: Math.max(...gr) - Math.min(...gr) };
+          roomsNow = roomsNow.map((r) => (r.id === g.id
+            ? { ...r, ...shape, polyPts: isRect(g.pts) ? undefined : g.pts, parts: undefined, guide: undefined, label }
+            : r));
           const wins = openingsOnto(g.id, g.pts, gWins.find((x) => x.id === g.id)?.windows || [], floorId, roomsNow, openingsNow);
           openingsNow = [...openingsNow, ...wins];
           added.push(g.id);

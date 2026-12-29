@@ -1553,6 +1553,100 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
   return list;
 }
 
+// ── Inner boundaries ────────────────────────────────────────────────────────
+
+/**
+ * An inner boundary traced roughly over a room, with each straight side moved
+ * onto the nearest wall drawn on the plan (within reachFt, default 2.5 ft):
+ * to the middle of that wall, so rooms on either side of it meet there. A
+ * side with no wall near it stays where it was traced. polys: [[{ col, row }]]
+ * (grid units). Returns the polys, in the same order.
+ */
+export async function snapOutlinesToWalls({ underlay, grid, polys, reachFt = 2.5 }) {
+  const { cellWidthFt: cwFt, cellHeightFt: chFt } = grid;
+  const all = polys.flat().map((p) => ({ x: p.col * cwFt, y: p.row * chFt }));
+  if (!all.length || !underlay?.src) return polys;
+  const M = reachFt + 1;
+  const ox = Math.min(...all.map((p) => p.x)) - M, oy = Math.min(...all.map((p) => p.y)) - M;
+  const wFt = Math.max(...all.map((p) => p.x)) + M - ox, hFt = Math.max(...all.map((p) => p.y)) + M - oy;
+  // About the plan's own resolution, within a sensible budget.
+  let res = Math.max(underlay.ftPerPx, 1 / 48);
+  while ((wFt / res) * (hFt / res) > 6e6) res *= 1.25;
+  const w = Math.ceil(wFt / res), h = Math.ceil(hFt / res);
+  const img = await loadImage(underlay.src);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(img, (underlay.xFt - ox) / res, (underlay.yFt - oy) / res,
+    (underlay.widthPx * underlay.ftPerPx) / res, (underlay.heightPx * underlay.ftPerPx) / res);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const N = w * h;
+  const gray = new Uint8Array(N);
+  for (let i = 0; i < N; i++) gray[i] = (rgba[i * 4] * 299 + rgba[i * 4 + 1] * 587 + rgba[i * 4 + 2] * 114) / 1000;
+  stretchInk(gray);
+  const thr = Math.min(215, Math.max(100, otsu(gray)));
+  const ink = new Uint8Array(N);
+  for (let i = 0; i < N; i++) ink[i] = gray[i] < thr ? 1 : 0;
+  const walls = wallBands(ink, w, h, 1 / res);
+  // A wall pixel (black: its face lines, counters and fixtures are grey),
+  // or with band set, any pixel of a wall band (a filled wall's middle).
+  const isWall = (X, Y, band = false) => {
+    const xi = Math.round((X - ox) / res), yi = Math.round((Y - oy) / res);
+    if (xi < 0 || yi < 0 || xi >= w || yi >= h) return false;
+    const q = yi * w + xi;
+    if (!walls[q]) return false;
+    if (band) return true;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const x2 = xi + dx, y2 = yi + dy;
+      if (x2 >= 0 && y2 >= 0 && x2 < w && y2 < h && gray[y2 * w + x2] < WALL_BLACK) return true;
+    }
+    return false;
+  };
+  return polys.map((pts) => {
+    const ft = pts.map((p) => ({ x: p.col * cwFt, y: p.row * chFt }));
+    const n = ft.length;
+    // Where each side goes: { horiz, at } or null (stays).
+    const sides = ft.map((A, i) => {
+      const B = ft[(i + 1) % n];
+      const horiz = Math.abs(A.y - B.y) < 1e-6, vert = Math.abs(A.x - B.x) < 1e-6;
+      if (horiz === vert) return null;
+      const at = horiz ? A.y : A.x;
+      const lo = horiz ? Math.min(A.x, B.x) : Math.min(A.y, B.y), hi = horiz ? Math.max(A.x, B.x) : Math.max(A.y, B.y);
+      if (hi - lo < 1) return null;
+      const S = 16;
+      // How much of the side's middle 80% has wall at offset d.
+      const cover = (d, band = false) => {
+        let c = 0;
+        for (let j = 0; j < S; j++) {
+          const s = lo + (0.1 + 0.8 * (j + 0.5) / S) * (hi - lo);
+          if (horiz ? isWall(s, at + d, band) : isWall(at + d, s, band)) c++;
+        }
+        return c / S;
+      };
+      // The wall nearest the traced side: walk out both ways together.
+      let hit = null;
+      for (let k = 0; k * res <= reachFt && hit == null; k++) {
+        for (const sgn of k ? [1, -1] : [1]) {
+          if (cover(sgn * k * res) >= 0.5) { hit = sgn * k * res; break; }
+        }
+      }
+      if (hit == null) return null;
+      // Its middle: from the hit, out to both faces of the band.
+      let a = hit, b = hit;
+      while (a - res >= hit - 1 && cover(a - res, true) >= 0.5) a -= res;
+      while (b + res <= hit + 1 && cover(b + res, true) >= 0.5) b += res;
+      return { horiz, at: at + (a + b) / 2 };
+    });
+    return ft.map((P, i) => {
+      const q = { ...P };
+      for (const sd of [sides[(i + n - 1) % n], sides[i]]) if (sd) { if (sd.horiz) q.y = sd.at; else q.x = sd.at; }
+      return { col: Math.round(q.x * 96) / 96 / cwFt, row: Math.round(q.y * 96) / 96 / chFt };
+    });
+  });
+}
+
 // ── Open walls ──────────────────────────────────────────────────────────────
 
 /**
