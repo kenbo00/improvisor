@@ -699,6 +699,10 @@ export default function Takeoff() {
         for (const wi of b.windows || []) if (!wins.some((q) => Math.hypot(q.x - wi.x, q.y - wi.y) < 0.5)) wins.push(wi);
         return { ...a, name: a.name || b.name, windows: wins };
       };
+      // Rooms only: windows and doors are added afterwards, one click each
+      // with Auto Openings, which reads each one up close (more reliable than
+      // reading the whole floor at once).
+      for (const f of usable) f.windows = [];
       const scanned = mergeThinRectangles(usable, { col: 3.5 / cellWidthFt, row: 3.5 / cellHeightFt }, joinPieces,
         { col: 0.5 / cellWidthFt, row: 0.5 / cellHeightFt },
         { col: 0.2 / cellWidthFt, row: 0.2 / cellHeightFt },
@@ -734,14 +738,8 @@ export default function Takeoff() {
         // Each inner boundary becomes its room, as moved onto the walls,
         // named from the plan's label inside it, with the windows and doors
         // on its walls.
-        const all = gPts.flatMap((g) => g.pts);
-        const cs = all.map((q) => q.col), rs = all.map((q) => q.row);
-        const gBox = { col: Math.min(...cs), row: Math.min(...rs), w: Math.max(...cs) - Math.min(...cs), h: Math.max(...rs) - Math.min(...rs) };
-        const gWins = gPts.length ? await autoRoomsFromUnderlay({
-          underlay: planOf(floorId), boundary: floorBoundaries[floorId], box: gBox, text,
-          existing: roomsNow.filter((r) => r.floorId === floorId && r.visible !== false && !gIds.has(r.id)).flatMap((r) => roomPolygons(r, getOutlinePoints)),
-          openingsOn: gPts, grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
-        }) : [];
+        // (Windows and doors come afterwards, with Auto Openings.)
+        const gWins = [];
         const items = text.map((t) => ({ ...t, size: t.size * u.ftPerPx, x: u.xFt + t.x * u.ftPerPx, y: u.yFt + t.y * u.ftPerPx }));
         for (const g of gPts) {
           const name = pickRoomName(items.filter((t) => pointInPoly(t.x / cellWidthFt, t.y / cellHeightFt, g.pts)));
@@ -820,6 +818,74 @@ export default function Takeoff() {
       toast({ title: `Found ${added.length} room${added.length === 1 ? '' : 's'}`, description: 'Every room is a rectangle: stretch walls to fit, Combine pieces of one room, Delete what\u2019s wrong, or Undo.' });
     } catch (err) {
       toast({ title: 'Auto Scan failed', description: err?.message || 'Could not read the plan.', variant: 'destructive' });
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+  // Auto Openings, one click: the window or door at the click, read up close
+  // (the plan drawn at 1/8" detail around it), put on the wall of the room
+  // it's on at its real width, and on the room on the other side too when
+  // it's a door between rooms. One Undo step each.
+  const pickOpeningAt = async (point) => {
+    const floorId = activeFloorId;
+    const u = underlays[floorId];
+    if (!u?.src || autoBusy) return;
+    const onFloor = rooms.filter((r) => r.floorId === floorId && r.visible !== false && !r.openToBelow && !r.guide);
+    // The rooms whose walls are nearest the click (within 2'-6"): a wall
+    // between two rooms is read from each side in turn.
+    const near = new Map();
+    for (const r of onFloor) {
+      const pts = getOutlinePoints(r);
+      if (!pts || pts.length < 3) continue;
+      pts.forEach((A, i) => {
+        const B = pts[(i + 1) % pts.length];
+        const ax = A.col * cellWidthFt, ay = A.row * cellHeightFt, bx = B.col * cellWidthFt, by = B.row * cellHeightFt;
+        const px = point.col * cellWidthFt, py = point.row * cellHeightFt;
+        const L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+        const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L2));
+        const d = Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay)));
+        // Prefer the room the click is inside, on a tie.
+        const score = d - (pointInPoly(point.col, point.row, pts) ? 0.25 : 0);
+        if (d <= 2.5 && (!near.has(r.id) || score < near.get(r.id).score)) near.set(r.id, { r, pts, score });
+      });
+    }
+    const cands = [...near.values()].sort((a, b) => a.score - b.score).slice(0, 2);
+    if (!cands.length) {
+      toast({ title: 'Click on a window or door', description: 'Click right on a window or door in a room\u2019s wall (make the rooms first).' });
+      return;
+    }
+    setAutoBusy(true);
+    try {
+      await new Promise((r) => setTimeout(r, 30)); // let the busy state paint
+      const file = underlayFiles.current[floorId];
+      const text = file && isPdfFile(file) && u.ptsPerPx ? await pdfPageText(file, u.page, u.ptsPerPx, loadPdfJs) : [];
+      const reach = 4 / Math.min(cellWidthFt, cellHeightFt);
+      const box = { col: point.col - reach, row: point.row - reach, w: 2 * reach, h: 2 * reach };
+      let res = null, wins = [];
+      for (const best of cands) {
+        [res] = await autoRoomsFromUnderlay({
+          underlay: planOf(floorId), boundary: floorBoundaries[floorId] || null, box, text, fine: true, pickAt: point,
+          existing: onFloor.filter((r) => r.id !== best.r.id).flatMap((r) => roomPolygons(r, getOutlinePoints)),
+          openingsOn: [{ id: best.r.id, pts: best.pts }],
+          grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
+        });
+        wins = openingsOnto(best.r.id, best.pts, res?.windows || [], floorId, rooms, openings);
+        if (wins.length || res?.windows?.length) break;
+      }
+      if (!wins.length) {
+        toast({
+          title: res?.windows?.length ? 'Already there' : 'No window or door found there',
+          description: res?.windows?.length ? 'That room already has an opening at that spot.' : 'Click closer to its middle, or place it by hand with Window or Door.',
+        });
+        return;
+      }
+      commit();
+      setOpenings((prev) => [...prev, ...wins]);
+      const o = wins[0];
+      const what = o.type === 'window' ? 'Window' : (res.windows[0].kind === 'opening' ? 'Opening' : 'Door');
+      toast({ title: `${what} added: ${fmtFeet((o.width || 0) / 12)}`, description: 'Click the next one. Undo takes this one back.' });
+    } catch (err) {
+      toast({ title: 'Could not read that spot', description: err?.message || 'Try again, or place it by hand with Window or Door.', variant: 'destructive' });
     } finally {
       setAutoBusy(false);
     }
@@ -1024,7 +1090,9 @@ export default function Takeoff() {
       return;
     }
     if (drawTarget === 'auto-openings') {
-      if (w < 1 || h < 1) toast({ title: 'Drag a box', description: 'Drag a box over the windows and doors to add; they go on the rooms they\u2019re on.' });
+      // A click reads the one window or door there, up close; a dragged box
+      // reads all of them inside it.
+      if (w < 1 || h < 1) pickOpeningAt({ col, row });
       else autoOpeningsInBox({ col, row, w, h });
       return;
     }

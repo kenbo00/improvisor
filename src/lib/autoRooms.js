@@ -1354,7 +1354,7 @@ async function planStyle(boundary, underlay, grid, text) {
 // a click (point) inside the boundary, or every room when neither is given.
 // existing: rooms already drawn (left alone). Returns
 // [{ pts, name, windows }] with corners in grid cells.
-export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [], grid, text = [], box = null, point = null, outline: traced = null, styleOnly = false, openingsOn = null }) {
+export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [], grid, text = [], box = null, point = null, outline: traced = null, styleOnly = false, openingsOn = null, pickAt = null, fine = false }) {
   const { cellWidthFt: cwFt, cellHeightFt: chFt, stepFt } = grid;
   if (boundary && boundary.length && !traced && !styleOnly && !openingsOn) boundary = await tightenBoundary(boundary, underlay, grid, text);
   // One room from a box or a click: the plan's style (a load program's thin
@@ -1382,8 +1382,9 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
   const cols = Math.ceil((Math.max(...all.map((p) => p.x)) + RASTER_MARGIN_FT - ox) / stepFt) + 1;
   const rows = Math.ceil((Math.max(...all.map((p) => p.y)) + RASTER_MARGIN_FT - oy) / stepFt) + 1;
   // Pixels per step: about the plan's own resolution, within a sensible budget.
-  let k = Math.round(stepFt / readFtPerPx(underlay));
-  k = Math.max(3, Math.min(24, k));
+  // fine (one window or door read up close): a PDF is drawn at 1/8" a pixel.
+  let k = Math.round(stepFt / (fine && underlay.pdf ? 1 / 96 : readFtPerPx(underlay)));
+  k = Math.max(3, Math.min(fine ? 48 : 24, k));
   while (k > 3 && cols * rows * k * k > 6e6) k--;
   const w = cols * k, h = rows * k, res = stepFt / k;
 
@@ -1502,14 +1503,14 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
   const outsideEdges = (boundary || []).flatMap((poly) => poly.map((a, i) => [toFt(a), toFt(poly[(i + 1) % poly.length])]));
   // Windows along a found room's outside walls (wall bands worked out once, on
   // first use).
-  const windowsFor = (ptsFt) => {
-    if (!outsideEdges.length || result.thr == null) return [];
+  const windowsFor = (ptsFt, edges = outsideEdges) => {
+    if (!edges.length || result.thr == null) return [];
     if (!wallsAll) {
       inkAll = new Uint8Array(w * h);
       for (let i = 0; i < inkAll.length; i++) inkAll[i] = gray[i] < result.thr ? 1 : 0;
       wallsAll = wallBands(inkAll, w, h, pxPerFt);
     }
-    return findWindows({ ptsFt, outsideEdges, wallsAll, inkAll, w, h, ox, oy, res, text: textFt, thinWalls: !!result.thinWalls });
+    return findWindows({ ptsFt, outsideEdges: edges, wallsAll, inkAll, w, h, ox, oy, res, text: textFt, thinWalls: !!result.thinWalls });
   };
   // Open walls shared with rooms already drawn (and, in a scan, with the
   // rooms found before this one).
@@ -1526,6 +1527,99 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
   };
   const textFt = text.map((t) => ({ str: t.str, x: underlay.xFt + t.x * underlay.ftPerPx, y: underlay.yFt + t.y * underlay.ftPerPx }));
   const atGrid = (wi) => ({ ...wi, at: { col: wi.x / cwFt, row: wi.y / chFt } });
+  // The break in the wall under point P (ft) along the room's nearest side:
+  // { x, y (its middle, on the side), widthIn } or null.
+  const gapAt = (ptsFt, P) => {
+    if (result.thr == null) return null;
+    if (!wallsAll) {
+      inkAll = new Uint8Array(w * h);
+      for (let i = 0; i < inkAll.length; i++) inkAll[i] = gray[i] < result.thr ? 1 : 0;
+      wallsAll = wallBands(inkAll, w, h, pxPerFt);
+    }
+    let side = null;
+    ptsFt.forEach((A, i) => {
+      const B = ptsFt[(i + 1) % ptsFt.length];
+      const horiz = Math.abs(A.y - B.y) < 1e-6, vert = Math.abs(A.x - B.x) < 1e-6;
+      if (horiz === vert) return;
+      const lo = horiz ? Math.min(A.x, B.x) : Math.min(A.y, B.y), hi = horiz ? Math.max(A.x, B.x) : Math.max(A.y, B.y);
+      const along = horiz ? P.x : P.y;
+      if (along < lo - 0.5 || along > hi + 0.5) return;
+      const d = Math.abs(horiz ? P.y - A.y : P.x - A.x);
+      if (d <= 2 && (!side || d < side.d)) side = { horiz, at: horiz ? A.y : A.x, lo, hi, d };
+    });
+    if (!side) return null;
+    const { horiz, at } = side;
+    const wallHere = (s0) => {
+      for (let d = -0.6; d <= 0.6; d += res) {
+        const X = horiz ? s0 : at + d, Y = horiz ? at + d : s0;
+        const xi = Math.round((X - ox) / res), yi = Math.round((Y - oy) / res);
+        if (xi >= 0 && yi >= 0 && xi < w && yi < h && wallsAll[yi * w + xi]) return true;
+      }
+      return false;
+    };
+    const c = horiz ? P.x : P.y;
+    // Wall or not along the side, 9 ft each way, at 1" steps. A bit of
+    // "wall" under 6" long in a gap is a door tag or the door's frame lines.
+    const st = 1 / 12, M = Math.round(9 / st);
+    const on = [];
+    for (let k = -M; k <= M; k++) on.push(wallHere(c + k * st));
+    for (let k = 0; k < on.length;) {
+      if (!on[k]) { k++; continue; }
+      let e = k;
+      while (e < on.length && on[e]) e++;
+      if (k > 0 && e < on.length && (e - k) * st < 0.5) for (let q = k; q < e; q++) on[q] = false;
+      k = e;
+    }
+    // The open stretch at the click, or the nearest one within a foot of it.
+    let k0 = null;
+    for (let d = 0; d <= 12 && k0 == null; d++) {
+      if (!on[M + d]) k0 = M + d; else if (!on[M - d]) k0 = M - d;
+    }
+    if (k0 == null) return null;
+    let ka = k0, kb = k0;
+    while (ka > 0 && !on[ka - 1]) ka--;
+    while (kb < on.length - 1 && !on[kb + 1]) kb++;
+    if (ka === 0 || kb === on.length - 1) return null;
+    const a = c + (ka - M) * st, b = c + (kb + 1 - M) * st;
+    const len = b - a;
+    if (len < 2.25 || len > 8.5) return null;
+    const mid = (a + b) / 2;
+    return { x: horiz ? mid : at, y: horiz ? at : mid, widthIn: Math.round(len * 12) };
+  };
+  if (openingsOn && pickAt) {
+    // One window or door, at a click: every wall of the room is looked at
+    // (inside walls too: a door between rooms), and the opening nearest the
+    // click (within 3 ft) is the one. One not on the outside boundary is an
+    // inside door or opening, which goes on the room beside it too.
+    const P = toFt(pickAt);
+    const onBoundary = (wi) => outsideEdges.some(([a, b]) => {
+      const hz = Math.abs(a.y - b.y) < 1e-6;
+      return hz ? Math.abs(wi.y - a.y) < 1 && wi.x >= Math.min(a.x, b.x) - 0.5 && wi.x <= Math.max(a.x, b.x) + 0.5
+        : Math.abs(wi.x - a.x) < 1 && wi.y >= Math.min(a.y, b.y) - 0.5 && wi.y <= Math.max(a.y, b.y) + 0.5;
+    });
+    return openingsOn.map((r) => {
+      const ptsFt = r.pts.map(toFt);
+      const ownEdges = ptsFt.map((a, i) => [a, ptsFt[(i + 1) % ptsFt.length]]);
+      // Only one the click is on: within 2 ft of its wall, and along the wall
+      // no further than a foot past its ends.
+      const hits = (wi) => {
+        const dx = Math.abs(wi.x - P.x), dy = Math.abs(wi.y - P.y), half = (wi.widthIn || 0) / 24;
+        return (dy <= 2 && dx <= half + 1) || (dx <= 2 && dy <= half + 1);
+      };
+      let all = [...windowsFor(ptsFt, ownEdges), ...openingsFor(ptsFt)]
+        .map((wi) => ({ ...wi, interior: wi.kind === 'door' ? !onBoundary(wi) : wi.interior }))
+        .filter(hits)
+        .map((wi) => ({ wi, d: Math.hypot(wi.x - P.x, wi.y - P.y) }))
+        .sort((a, b) => a.d - b.d);
+      if (!all.length) {
+        // Nothing read with its lines and swing: the gap in the wall at the
+        // click itself, 2'-3" to 8'-6" wide with wall at both ends, is a door.
+        const g = gapAt(ptsFt, P);
+        if (g) all = [{ wi: { ...g, kind: 'door', interior: !onBoundary(g) }, d: 0 }];
+      }
+      return { id: r.id, windows: all.length ? [atGrid(all[0].wi)] : [] };
+    });
+  }
   if (openingsOn) {
     // Each room's windows and doors, and open walls to the other rooms given.
     return openingsOn.map((r) => {

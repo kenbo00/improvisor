@@ -93,11 +93,11 @@ const HELP = {
     ['Room', 'Drag corner to corner, or type a size and click where it goes. Drawn over a room, it asks whether to cut it out of that room.'],
     ['Wall by Wall', 'Click each corner, then the first corner again. Drawn over a room, it asks whether to cut it out of that room.'],
     ['Window / Door', 'Drag a box around one on the plan to size it from the plan, or click an outside wall.'],
-    ['Auto Scan', 'Finds every room inside the boundary in one go, as rectangles (an L-shaped room comes out as two), with their windows and doors. Rooms you already drew stay as they are. Then stretch walls to fit, Combine the pieces of a room, Delete or Undo.'],
+    ['Auto Scan', 'Finds every room inside the boundary in one go, as rectangles (an L-shaped room comes out as two). Then add windows and doors with Auto Openings. Rooms you already drew stay as they are. Then stretch walls to fit, Combine the pieces of a room, Delete or Undo.'],
     ['Auto Room', 'Click inside a room on the plan and it fills out to the walls, or drag a box around an open area.'],
     ['Auto Outline', 'For an odd-shaped room: click roughly around its corners, then the first corner again; the room is read from the plan inside your outline.'],
     ['Auto Stairs', 'Like Auto Room, for a stairway: click it or box it. Treads are drawn every 12".'],
-    ['Auto Openings', 'Once the rooms are made, drag a box over windows and doors on the plan: the ones found go on the rooms they\'re on. Openings a room already has are left alone. Auto Scan and Auto Room add the ones they find too.'],
+    ['Auto Openings', 'Once the rooms are made, click on each window and door on the plan: it is read up close and added to the wall it\'s in at its real width (a door between rooms goes on both rooms). Or drag a box to add every one inside it. Openings a room already has are left alone. Auto Scan makes rooms only, so this is the step for windows and doors.'],
     ['Combine', 'Click a room, Ctrl+click the rooms beside it, then Combine: they become one room and the walls between them go. Works on any shape, including rooms from Auto Room. Undo splits them again.'],
     ['Tip', 'Trace the floor with Boundary first and rooms will fill it in. Esc cancels.'],
   ],
@@ -264,7 +264,7 @@ export default function ToolCard(p) {
               active={mode === 'draw' && drawTarget === 'auto-openings'}
               disabled={!hasUnderlay || !hasRooms || autoBusy}
               onClick={() => pickDraw('auto-openings', 'draw')}
-              title={!hasUnderlay ? 'Load a plan (Import) first' : !hasRooms ? 'Make the rooms first' : 'Drag a box over windows and doors on the plan; they go on the rooms they\'re on'} />
+              title={!hasUnderlay ? 'Load a plan (Import) first' : !hasRooms ? 'Make the rooms first' : 'Click on each window or door on the plan to add it (or drag a box over several)'} />
             <Tile icon={WindowIcon} label="Window" active={activeOpening === 'window'} onClick={() => pickOpening('window')} title="Drag a box around a window on the plan, or click an outside wall" />
             <Tile icon={DoorIcon} label="Door" active={activeOpening === 'door'} onClick={() => pickOpening('door')} title="Drag a box around a door on the plan, or click an outside wall" />
             <Tile icon={Layers} label={`Combine${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canCombine} onClick={onCombine} title="Join the selected rooms that share walls into one room (click a room, then Ctrl+click the rooms beside it)" />
