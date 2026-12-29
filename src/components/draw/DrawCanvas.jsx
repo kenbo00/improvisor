@@ -2323,10 +2323,13 @@ export default function DrawCanvas({
         return roomFootprintAreaFt(b, 1, 1) - roomFootprintAreaFt(a, 1, 1);
       }).map((room) => {
         const selected = selectedRoomId === room.id || (selectedRoomIds?.includes(room.id) ?? false);
-        // Its stretch handles show in Select, and in Auto Room for the room just
-        // made (the only one selected there), so it can be adjusted before the
-        // next click outside it makes the next room.
-        const stretchable = selected && (mode === 'select' || (mode === 'draw' && (drawTarget === 'auto' || drawTarget === 'auto-stairs') && selectedRoomId === room.id));
+        // Its stretch handles show in Select, and in Auto Room, Auto Stairs and
+        // Auto Outline for the room just made (the only one selected there), so
+        // it can be adjusted before the next click makes the next room.
+        const stretchable = selected && (mode === 'select'
+          || (mode === 'draw' && (drawTarget === 'auto' || drawTarget === 'auto-stairs') && selectedRoomId === room.id)
+          // Auto Outline: the room just made, until the next outline starts.
+          || (mode === 'wall' && drawTarget === 'auto-outline' && !wallPts.length && selectedRoomId === room.id));
         // Use the floor's assigned color for the room fill & stroke so each
         // floor reads as its own layer; selection still uses the accent color
         // for the outline so a selected room is obvious even when faded.
