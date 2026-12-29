@@ -1720,8 +1720,9 @@ export default function Takeoff() {
   // Never doubled up: if that room already has one there, it's dropped. Ones
   // whose spot is on no wall at all are left as they were.
   // `changed`: [{ roomId, oldPts, floorId? }] (floorId: for a room that's gone);
-  // `nextRooms`: every room after the change.
-  const reanchorOpenings = (ops, changed, nextRooms) => {
+  // `nextRooms`: every room after the change. ownOnly: never move one onto
+  // another room (a room was stretched, not cut).
+  const reanchorOpenings = (ops, changed, nextRooms, ownOnly = false) => {
     const oldById = new Map(changed.map((c) => [c.roomId, c.oldPts]));
     const floorById = new Map(changed.map((c) => [c.roomId, c.floorId]));
     const EPS = 0.05;
@@ -1756,7 +1757,7 @@ export default function Takeoff() {
       const own = nextRooms.find((r) => r.id === o.roomId);
       let hit = own && findOn(own, P, ux, uy);
       let roomId = o.roomId;
-      if (!hit) {
+      if (!hit && !ownOnly) {
         const floorId = own?.floorId ?? floorById.get(o.roomId);
         for (const r of nextRooms) {
           if (r.id === o.roomId || (floorId && r.floorId !== floorId)) continue;
@@ -1779,6 +1780,25 @@ export default function Takeoff() {
       if (roomId !== o.roomId) placed.push(moved);
     }
     return out;
+  };
+
+  // A room was stretched or reshaped (room → nextRoom): its windows and doors
+  // stay where they are on the plan, wherever that spot is on the new walls.
+  // Before, a window kept its place as a fraction of its wall, so lengthening
+  // the wall slid it off the plan's window. One on a wall that moved (the
+  // spot's no longer on any wall) moves with that wall.
+  const lastKept = useRef(null);
+  const keepOpeningsInPlace = (room, nextRoom) => {
+    let oldPts = room && roomWallPts(room);
+    if (!oldPts) return;
+    // Mid-drag, two moves can come before the room's new shape is drawn, both
+    // starting from the same (old) room: the second starts where the first
+    // left the walls.
+    if (lastKept.current?.room === room) oldPts = lastKept.current.pts;
+    lastKept.current = { room, pts: roomWallPts(nextRoom) };
+    const nextRooms = roomsRef.current.map((rm) => (rm.id === room.id ? nextRoom : rm));
+    setOpenings((prev) => (prev.some((o) => o.roomId === room.id)
+      ? reanchorOpenings(prev, [{ roomId: room.id, oldPts }], nextRooms, true) : prev));
   };
 
   // Drag a single outline vertex (Edit Points). A rect or combined room is
@@ -1835,7 +1855,7 @@ export default function Takeoff() {
     if (oldPts && oldPts.length !== newPts.length) {
       const nextRooms = roomsRef.current.map((rm) => (rm.id === roomId ? nextRoom : rm));
       setOpenings((prev) => reanchorOpenings(prev, [{ roomId, oldPts }], nextRooms));
-    }
+    } else keepOpeningsInPlace(room, nextRoom);
   };
 
   // Drag a wall's midpoint (center edit point): translate both endpoints of
@@ -1894,10 +1914,10 @@ export default function Takeoff() {
     const minRow = Math.min(...newPts.map((p) => p.row));
     const maxCol = Math.max(...newPts.map((p) => p.col));
     const maxRow = Math.max(...newPts.map((p) => p.row));
-    setRooms((prev) => prev.map((rm) => rm.id === roomId
-      ? { ...rm, polyPts: newPts, parts: undefined, col: minCol, row: minRow, w: maxCol - minCol, h: maxRow - minRow }
-      : rm));
+    const nextRoom = { ...room, polyPts: newPts, parts: undefined, col: minCol, row: minRow, w: maxCol - minCol, h: maxRow - minRow };
+    setRooms((prev) => prev.map((rm) => (rm.id === roomId ? nextRoom : rm)));
     setDimensions((prev) => reanchorDimensions(prev, roomId, newPts));
+    keepOpeningsInPlace(room, nextRoom);
   };
 
   // Resize a room from an edge/corner drag. For combined (parts-based) rooms,
@@ -2062,6 +2082,8 @@ export default function Takeoff() {
       }
       return { ...rm, col, row, w, h };
     }));
+    // A plain rectangle's windows and doors stay put on the plan.
+    if (room && !room.parts?.length && !Array.isArray(room.polyPts)) keepOpeningsInPlace(room, { ...room, col, row, w, h });
     // Dimensions anchored to this room's edges follow the resize so their
     // measured value stays correct as the room grows/shrinks.
     if (room && !Array.isArray(room.polyPts)) {
