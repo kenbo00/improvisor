@@ -609,3 +609,49 @@ export function rectanglePieces(pts, minArea = 0) {
   }
   return out;
 }
+
+/**
+ * Fold thin rectangles into the rectangle beside them. Auto Scan can cut a
+ * strip off a room (the floor along a kitchen counter, a closet the width of
+ * a bedroom wall); where a piece under maxThin across (grid units, by axis:
+ * { col, row }) lies against another along the whole of a side, so the two
+ * make one rectangle, they become one. items: [{ pts: 4 corners, … }];
+ * join(a, b) gives what the merged item carries besides its corners (name,
+ * windows). Corners within tol (grid units) count as lined up.
+ */
+export function mergeThinRectangles(items, maxThin, join = (a) => a, tol = { col: 0.05, row: 0.05 }) {
+  const box = (it) => {
+    const cs = it.pts.map((p) => p.col), rs = it.pts.map((p) => p.row);
+    return { c0: Math.min(...cs), c1: Math.max(...cs), r0: Math.min(...rs), r1: Math.max(...rs) };
+  };
+  const thin = (b) => b.c1 - b.c0 < maxThin.col || b.r1 - b.r0 < maxThin.row;
+  const near = (a, b, t) => Math.abs(a - b) <= t;
+  let list = items.slice();
+  for (let changed = true; changed;) {
+    changed = false;
+    outer: for (let i = 0; i < list.length; i++) {
+      for (let j = 0; j < list.length; j++) {
+        if (i === j) continue;
+        const A = box(list[i]), B = box(list[j]);
+        if (!thin(A)) continue;
+        // Side by side (same top and bottom) or stacked (same left and right).
+        const sideBySide = near(A.r0, B.r0, tol.row) && near(A.r1, B.r1, tol.row) && (near(A.c1, B.c0, tol.col) || near(B.c1, A.c0, tol.col));
+        const stacked = near(A.c0, B.c0, tol.col) && near(A.c1, B.c1, tol.col) && (near(A.r1, B.r0, tol.row) || near(B.r1, A.r0, tol.row));
+        if (!sideBySide && !stacked) continue;
+        // The bigger piece's lines win.
+        const big = (B.c1 - B.c0) * (B.r1 - B.r0) >= (A.c1 - A.c0) * (A.r1 - A.r0) ? B : A;
+        const c0 = sideBySide ? Math.min(A.c0, B.c0) : big.c0, c1 = sideBySide ? Math.max(A.c1, B.c1) : big.c1;
+        const r0 = stacked ? Math.min(A.r0, B.r0) : big.r0, r1 = stacked ? Math.max(A.r1, B.r1) : big.r1;
+        const merged = {
+          ...join(big === B ? list[j] : list[i], big === B ? list[i] : list[j]),
+          pts: [{ col: c0, row: r0 }, { col: c1, row: r0 }, { col: c1, row: r1 }, { col: c0, row: r1 }],
+        };
+        list = list.filter((_, k) => k !== i && k !== j);
+        list.push(merged);
+        changed = true;
+        break outer;
+      }
+    }
+  }
+  return list;
+}

@@ -19,7 +19,7 @@ import { interiorAngle, setCornerAngle } from '@/lib/cornerAngle';
 import OpeningEditDialog from '@/components/draw/OpeningEditDialog';
 import OpeningContextMenu from '@/components/draw/OpeningContextMenu';
 import { getOutlinePoints } from '@/components/draw/unionOutline';
-import { subtractAll, cleanPolygon, joinTouching, polygonArea, rectanglePieces, roomPolygons, snapEdgesToWalls } from '@/lib/polygonOps';
+import { subtractAll, cleanPolygon, joinTouching, polygonArea, rectanglePieces, mergeThinRectangles, roomPolygons, snapEdgesToWalls } from '@/lib/polygonOps';
 import SimpleModal from '@/components/draw/SimpleModal';
 
 import ToolCard from '@/components/draw/ToolCard';
@@ -643,7 +643,17 @@ export default function Takeoff() {
           const wFt = (f.pts[1].col - f.pts[0].col) * cellWidthFt, hFt = (f.pts[2].row - f.pts[1].row) * cellHeightFt;
           return Math.min(wFt, hFt) >= 1.5;
         });
-      if (!usable.length) {
+      // A strip under 3'-6" across (the floor along a counter, the counter
+      // itself) lying along a whole side of the rectangle beside it is part
+      // of that room: they become one rectangle.
+      const joinPieces = (a, b) => {
+        const wins = [...(a.windows || [])];
+        for (const wi of b.windows || []) if (!wins.some((q) => Math.hypot(q.x - wi.x, q.y - wi.y) < 0.5)) wins.push(wi);
+        return { ...a, name: a.name || b.name, windows: wins };
+      };
+      const scanned = mergeThinRectangles(usable, { col: 3.5 / cellWidthFt, row: 3.5 / cellHeightFt }, joinPieces,
+        { col: 0.5 / cellWidthFt, row: 0.5 / cellHeightFt });
+      if (!scanned.length) {
         toast({ title: 'No rooms found', description: 'Nothing room-shaped turned up inside the boundary. Click rooms one at a time with Auto Room instead.' });
         return;
       }
@@ -652,7 +662,7 @@ export default function Takeoff() {
       let openingsNow = openings;
       const taken = new Set(rooms.map((r) => r.label));
       const added = [];
-      for (const f of usable) {
+      for (const f of scanned) {
         const { room, wins } = placeAutoRoom(f, floorId, { roomsNow, openingsNow, taken });
         roomsNow = [...roomsNow, room];
         openingsNow = [...openingsNow, ...wins];

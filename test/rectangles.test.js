@@ -26,3 +26,21 @@ test('a T splits into three or fewer and pieces under minArea drop', () => {
   const big = rectanglePieces(T, 20);
   assert.ok(big.every((q) => polygonArea(q) >= 20));
 });
+
+import { mergeThinRectangles } from '../src/lib/polygonOps.js';
+const R = (c0, r0, c1, r1, name = '') => ({ name, pts: P([c0, r0], [c1, r0], [c1, r1], [c0, r1]) });
+
+test('two thin strips along a room fold into it', () => {
+  // A kitchen 0-26 wide, 0-20 deep; under it a counter strip and a floor strip, 3 deep.
+  const out = mergeThinRectangles([R(0, 0, 26, 20, 'Kitchen'), R(0, 20, 10, 23), R(10, 20, 26, 23)], { col: 4, row: 4 }, (a, b) => ({ ...a, name: a.name || b.name }));
+  assert.equal(out.length, 1);
+  assert.equal(out[0].name, 'Kitchen');
+  assert.equal(polygonArea(out[0].pts), 26 * 23);
+});
+
+test('rooms that are not thin, or do not line up, stay apart', () => {
+  const two = mergeThinRectangles([R(0, 0, 12, 12), R(12, 0, 24, 12)], { col: 4, row: 4 });
+  assert.equal(two.length, 2);
+  const off = mergeThinRectangles([R(0, 0, 12, 12), R(0, 12, 8, 14)], { col: 4, row: 4 });
+  assert.equal(off.length, 2);
+});
