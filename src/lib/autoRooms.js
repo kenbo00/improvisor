@@ -24,6 +24,7 @@ const BIG_CORE_FT = 3.2;    // a second, coarser look splits big rooms joined by
 const DOOR_GAP_FT = 4;     // (line mode) a gap this wide or less in a straight line is a doorway
 const WALL_DOOR_GAP_FT = 6; // (wall mode) openings up to this wide in a wall are closed: doors, double doors
 const OPEN_WALL_GAP_FT = 12; // (wall mode) and up to this wide between two wall stubs in line: an open wall, where two rooms meet
+const OUTSIDE_GAP_FT = 9;    // (boundary) and up to this wide between two walls in line: a big window, a slider
 const OPEN_ROOM_MAX_SQFT = 450; // (wall mode, click) walled-in floor up to this big is one room
 const OPEN_WALL_STUB_FT = 1.5; // each side of an open wall is a wall at least this long
 const WALL_MIN_IN = 3;      // a wall drawn on a print is 3"–11.5" thick (door leaves are ~1¾"): two or three parallel lines,
@@ -1717,6 +1718,13 @@ async function boundaryFrom({ underlay, grid, point, text = [] }, withLines) {
     } else {
       closeDoorways(walls, w, h, Math.max(4, Math.round(WALL_RUN_FT * pxPerFt)), Math.round(WALL_DOOR_GAP_FT * pxPerFt), Math.max(2, Math.round(0.2 * pxPerFt)));
     }
+    // A wide window or slider in an outside wall is drawn with thin glass or
+    // door lines, which the wall finder may or may not take for a wall,
+    // depending on how the page renders on that computer. Left open, the
+    // outside gets in and the boundary covers only part of the house. So
+    // bridge wider gaps too, where a wall runs in line on both sides.
+    const runPx = Math.max(4, Math.round(WALL_RUN_FT * pxPerFt));
+    closeDoorways(walls, w, h, runPx, Math.round(OUTSIDE_GAP_FT * pxPerFt), runPx);
   } else if (withLines) {
     return null; // a single-line sketch was already read as lines
   } else {
