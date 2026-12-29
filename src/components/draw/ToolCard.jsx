@@ -5,7 +5,7 @@ import {
   SquareDashed, Spline, SquarePlus, Trash2, Wand2, Footprints, Lasso, Info, TriangleRight, ScanLine, DoorOpen,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { WindowIcon, DoorIcon, DimensionIcon, DimsToRoomIcon } from '@/components/draw/RoomToolIcons';
+import { RoomIcon, WallByWallIcon, WindowIcon, DoorIcon, DimensionIcon, DimsToRoomIcon } from '@/components/draw/RoomToolIcons';
 
 import EditPointsIcon from '@/components/draw/EditPointsIcon';
 import { UnderlayPanel } from '@/components/draw/UnderlayMenu';
@@ -89,6 +89,8 @@ const HELP = {
     ['Next', 'Once the boundary is set, draw the rooms with the Draw tools; they snap to it and take their space out of it.'],
   ],
   draw: [
+    ['Room', 'Drag corner to corner, or type a size and click where it goes. Drawn over a room, it asks whether to cut it out of that room.'],
+    ['Wall by Wall', 'Click each corner, then the first corner again. Drawn over a room, it asks whether to cut it out of that room.'],
     ['Window / Door', 'Drag a box around one on the plan to size it from the plan, or click an outside wall.'],
     ['Auto Scan', 'Finds every room inside the boundary in one go, as rectangles (an L-shaped room comes out as two), with their windows and doors. Rooms you already drew stay as they are. Then stretch walls to fit, Combine the pieces of a room, Delete or Undo.'],
     ['Auto Room', 'Click inside a room on the plan and it fills out to the walls, or drag a box around an open area.'],
@@ -168,6 +170,7 @@ const Hint = ({ children }) => {
 export default function ToolCard(p) {
   const {
     category, mode, setMode, activeOpening, setActiveOpening,
+    roomSize = { w: '', h: '' }, setRoomSize, roomSizeValid = false,
     hasRooms,
     canCombine, onCombine, canSubtract, onSubtract, selectedRoomCount,
     canConvertBoundary, onConvertBoundaryToRoom,
@@ -226,6 +229,8 @@ export default function ToolCard(p) {
       body = (
         <>
           <Grid>
+            <Tile icon={RoomIcon} label="Room" active={mode === 'draw' && drawTarget === 'room'} onClick={() => pickDraw('room', 'draw')} title="Drag a rectangle to draw a room" />
+            <Tile icon={WallByWallIcon} label="Wall by Wall" active={mode === 'wall' && drawTarget === 'room'} onClick={() => pickDraw('room', 'wall')} title="Click each corner; click the first corner to close" />
             <Tile icon={ScanLine} label={autoBusy && !drawTarget.startsWith('auto') ? 'Scanning…' : 'Auto Scan'}
               disabled={!hasUnderlay || !hasBoundary || autoBusy}
               onClick={onAutoScan}
@@ -254,6 +259,25 @@ export default function ToolCard(p) {
             <Tile icon={DoorIcon} label="Door" active={activeOpening === 'door'} onClick={() => pickOpening('door')} title="Drag a box around a door on the plan, or click an outside wall" />
             <Tile icon={Layers} label={`Combine${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canCombine} onClick={onCombine} title="Join the selected rooms that share walls into one room (click a room, then Ctrl+click the rooms beside it)" />
           </Grid>
+          {mode === 'draw' && drawTarget === 'room' && setRoomSize && (
+            <div className="space-y-1 rounded-md border bg-muted/30 p-2">
+              <div className="flex items-center gap-1 text-xs">
+                <span className="text-muted-foreground">Size</span>
+                <input value={roomSize.w} onChange={(e) => setRoomSize({ ...roomSize, w: e.target.value })} placeholder="W"
+                  className="h-6 w-16 rounded border bg-background px-1 text-right text-xs" aria-label="Room width (ft)" />
+                <span>×</span>
+                <input value={roomSize.h} onChange={(e) => setRoomSize({ ...roomSize, h: e.target.value })} placeholder="L"
+                  className="h-6 w-16 rounded border bg-background px-1 text-right text-xs" aria-label="Room length (ft)" />
+                <span className="text-muted-foreground">ft</span>
+                {(roomSize.w || roomSize.h) && (
+                  <button type="button" onClick={() => setRoomSize({ w: '', h: '' })} className="ml-auto text-[11px] text-muted-foreground underline">Clear</button>
+                )}
+              </div>
+              <Hint>{roomSizeValid
+                ? 'Click where the top-left corner goes.'
+                : 'Optional: type a size in feet.inches (10.3 = 10\'-3") and click to place it. Or drag; hold Alt for grid only.'}</Hint>
+            </div>
+          )}
         </>
       );
       break;

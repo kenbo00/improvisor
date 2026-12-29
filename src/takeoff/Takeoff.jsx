@@ -27,7 +27,7 @@ import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
 import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText } from '@/lib/autoRooms';
 import { pointInPoly } from '@/components/draw/roomGeometry';
-import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, fmtFeet } from '@/lib/planUnderlay';
+import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, readDrawingText, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
 import { FLOOR_COLOR_PALETTE } from '@/components/draw/FloorColorPicker';
 import { buildFloorDxf, dxfOrigin } from '@/lib/dxfExport';
@@ -2668,6 +2668,12 @@ export default function Takeoff() {
   };
   // Line a plan up with the floor below: one pair of points moves it;
   // two pairs also turn and scale it about the anchor.
+  // Room tool: a typed size (text, feet or feet-inches) for click-to-place.
+  const [roomSize, setRoomSize] = useState({ w: '', h: '' });
+  const roomSizeFt = { w: parseFtIn(roomSize.w), h: parseFtIn(roomSize.h) };
+  const roomSizeValid = roomSizeFt.w > 0 && roomSizeFt.h > 0;
+  const placeRoomSize = mode === 'draw' && drawTarget === 'room' && roomSizeValid
+    ? { w: roomSizeFt.w / cellWidthFt, h: roomSizeFt.h / cellHeightFt } : null;
   const alignUnderlay = ({ from, to, anchor, from2, to2 }) => {
     if (from && to) {
       setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, xFt: u.xFt + (to.x - from.x), yFt: u.yFt + (to.y - from.y) } : u));
@@ -3528,6 +3534,7 @@ export default function Takeoff() {
               category={toolCategory}
               mode={mode} setMode={setMode}
               activeOpening={activeOpening} setActiveOpening={setActiveOpening}
+              roomSize={roomSize} setRoomSize={setRoomSize} roomSizeValid={roomSizeValid}
               hasRooms={rooms.length > 0}
               canCombine={canCombineRooms} onCombine={combineRooms}
               onAutoScan={autoScan}
@@ -3574,6 +3581,8 @@ export default function Takeoff() {
           selectedRoomIds={selectedRoomIds}
           onToggleRoom={toggleRoom}
           onAddRoom={addRoom}
+          placeRoomSize={placeRoomSize}
+          onRoomSizePlaced={() => setRoomSize({ w: '', h: '' })}
           underlay={activeUnderlay}
           onCalibratePoints={onCalibratePoints}
           onMoveUnderlay={moveUnderlay}
