@@ -760,15 +760,51 @@ export default function Takeoff() {
       }
       // Floor inside the boundary that's still no room (under a stair, a gap
       // between pieces): filled with boxes too, so nothing is left over.
-      // Slivers (under 2' across or 8 sq ft) along walls stay out.
+      // A piece that lines up with a box beside it (no wall between) makes
+      // that box bigger instead, so it stays one full box; otherwise it's a box
+      // of its own. Slivers (under 1'-6" across or 4 sq ft) stay out.
       try {
         const cellSqFt2 = cellWidthFt * cellHeightFt;
         const taken2 = roomsNow.filter((r) => r.floorId === floorId && r.visible !== false).flatMap((r) => roomPolygons(r, getOutlinePoints));
         const left = subtractAll(floorBoundaries[floorId], taken2).map(cleanPolygon).filter((q) => q.length >= 3);
+        const tc = 0.5 / cellWidthFt, tr = 0.5 / cellHeightFt, uc = 0.2 / cellWidthFt, ur = 0.2 / cellHeightFt;
+        const boxOf = (pts) => {
+          if (pts.length !== 4 || !pts.every((q, n) => { const o = pts[(n + 1) % 4]; return Math.abs(q.col - o.col) < 1e-9 || Math.abs(q.row - o.row) < 1e-9; })) return null;
+          const cs = pts.map((q) => q.col), rs = pts.map((q) => q.row);
+          return { c0: Math.min(...cs), c1: Math.max(...cs), r0: Math.min(...rs), r1: Math.max(...rs) };
+        };
+        const near = (x, y, t) => Math.abs(x - y) <= t;
         for (const piece of left) {
-          for (const pts of rectanglePieces(piece, 8 / cellSqFt2)) {
-            const wFt = (pts[1].col - pts[0].col) * cellWidthFt, hFt = (pts[2].row - pts[1].row) * cellHeightFt;
-            if (Math.min(wFt, hFt) < 2) continue;
+          for (const pts of rectanglePieces(piece, 4 / cellSqFt2)) {
+            const P = boxOf(pts);
+            const wFt = (P.c1 - P.c0) * cellWidthFt, hFt = (P.r1 - P.r0) * cellHeightFt;
+            // The box beside it on a whole side, with no wall between.
+            let grew = false;
+            for (const r of roomsNow) {
+              if (r.floorId !== floorId || r.visible === false || r.guide) continue;
+              const rp = getOutlinePoints(r);
+              const R = rp && boxOf(rp);
+              if (!R) continue;
+              let seg = null, nb = null;
+              if (near(P.c0, R.c0, tc) && near(P.c1, R.c1, tc) && (near(P.r0, R.r1, ur) || near(P.r1, R.r0, ur))) {
+                const rr = near(P.r0, R.r1, ur) ? R.r1 : R.r0;
+                seg = [{ col: R.c0, row: rr }, { col: R.c1, row: rr }];
+                nb = { c0: R.c0, c1: R.c1, r0: Math.min(R.r0, P.r0), r1: Math.max(R.r1, P.r1) };
+              } else if (near(P.r0, R.r0, tr) && near(P.r1, R.r1, tr) && (near(P.c0, R.c1, uc) || near(P.c1, R.c0, uc))) {
+                const cc = near(P.c0, R.c1, uc) ? R.c1 : R.c0;
+                seg = [{ col: cc, row: R.r0 }, { col: cc, row: R.r1 }];
+                nb = { c0: Math.min(R.c0, P.c0), c1: Math.max(R.c1, P.c1), r0: R.r0, r1: R.r1 };
+              }
+              if (!seg || found.wallAlong?.(seg[0], seg[1])) continue;
+              const newPts = [{ col: nb.c0, row: nb.r0 }, { col: nb.c1, row: nb.r0 }, { col: nb.c1, row: nb.r1 }, { col: nb.c0, row: nb.r1 }];
+              const next = { ...r, col: nb.c0, row: nb.r0, w: nb.c1 - nb.c0, h: nb.r1 - nb.r0, polyPts: newPts, parts: undefined };
+              roomsNow = roomsNow.map((x) => (x.id === r.id ? next : x));
+              // Its windows and doors stay where they are on the plan.
+              openingsNow = reanchorOpenings(openingsNow, [{ roomId: r.id, oldPts: rp }], roomsNow, true);
+              grew = true;
+              break;
+            }
+            if (grew || Math.min(wFt, hFt) < 1.5) continue;
             const { room } = placeAutoRoom({ pts, name: '', windows: [] }, floorId, { roomsNow, openingsNow, taken });
             roomsNow = [...roomsNow, room];
             added.push(room.id);
