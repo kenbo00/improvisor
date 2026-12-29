@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import {
   Layers, Minus, Ruler, FileImage, House, SquarePen,
-  SquareDashed, Spline, SquarePlus, Trash2, Wand2, Footprints, Lasso, Info, TriangleRight,
+  SquareDashed, Spline, SquarePlus, Trash2, Wand2, Footprints, Lasso, Info, TriangleRight, ScanLine,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { WindowIcon, DoorIcon, DimensionIcon, DimsToRoomIcon } from '@/components/draw/RoomToolIcons';
@@ -90,6 +90,7 @@ const HELP = {
   ],
   draw: [
     ['Window / Door', 'Drag a box around one on the plan to size it from the plan, or click an outside wall.'],
+    ['Auto Scan', 'Finds every room inside the boundary in one go (rooms you already drew stay as they are). Then fix what it got wrong: Combine split rooms, Auto Room any it missed, Delete or Undo.'],
     ['Auto Room', 'Click inside a room on the plan and it fills out to the walls, or drag a box around an open area.'],
     ['Auto Outline', 'For an odd-shaped room: click roughly around its corners, then the first corner again; the room is read from the plan inside your outline.'],
     ['Auto Stairs', 'Like Auto Room, for a stairway: click it or box it. Treads are drawn every 12".'],
@@ -172,6 +173,7 @@ export default function ToolCard(p) {
     underlayProps,
     drawTarget = 'room', setDrawTarget, hasBoundary, leftoverCount = 0, leftoverSqFt = 0, leftoverSelected,
     onLeftoverToRooms, onRemoveBoundary, hasUnderlay = false, autoBusy = false,
+    onAutoScan,
   } = p;
   // Room tools and boundary tools share the two drawing modes; drawTarget
   // says which one the next shape becomes.
@@ -223,6 +225,10 @@ export default function ToolCard(p) {
       body = (
         <>
           <Grid>
+            <Tile icon={ScanLine} label={autoBusy && !drawTarget.startsWith('auto') ? 'Scanning…' : 'Auto Scan'}
+              disabled={!hasUnderlay || !hasBoundary || autoBusy}
+              onClick={onAutoScan}
+              title={!hasUnderlay ? 'Load a plan (Import) first' : !hasBoundary ? 'Set the boundary first (Auto Boundary)' : 'Find every room inside the boundary at once; rooms already drawn are left alone'} />
             <Tile icon={Wand2} label={autoBusy ? 'Reading plan…' : 'Auto Room'}
               active={mode === 'draw' && drawTarget === 'auto'}
               disabled={!hasUnderlay || autoBusy}
