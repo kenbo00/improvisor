@@ -1239,6 +1239,47 @@ const loadImage = (src) => new Promise((resolve, reject) => {
   img.src = src;
 });
 
+// ── Reading the plan ───────────────────────────────────────────────────────
+// A PDF plan is read from its own lines: the page is drawn fresh at the
+// detail the reading needs, so walls come out sharp and in the same place on
+// every computer, however sharp the picture shown on screen is. underlay.pdf
+// is { file, page, ptsPerPx, open } (open: a function giving a pdf.js
+// loading task for the file); a picture (or a PDF that won't open) is read
+// from the picture.
+
+// The finest a PDF is drawn for reading: about 0.43" per pixel.
+const VECTOR_FT_PER_PX = 0.036;
+// Feet per pixel to read the plan at.
+const readFtPerPx = (u) => (u?.pdf ? Math.min(u.ftPerPx, VECTOR_FT_PER_PX) : u.ftPerPx);
+const pdfDocs = new WeakMap(); // file -> Promise of the open PDF
+/**
+ * Draw the plan onto ctx (a w×h canvas) with the canvas's top-left at
+ * (ox, oy) feet and res feet per pixel.
+ */
+async function drawPlan(ctx, u, ox, oy, res) {
+  if (u.pdf?.file && u.pdf.open && u.pdf.ptsPerPx) {
+    try {
+      let doc = pdfDocs.get(u.pdf.file);
+      if (!doc) {
+        doc = Promise.resolve(u.pdf.open(u.pdf.file)).then((task) => task.promise);
+        pdfDocs.set(u.pdf.file, doc);
+        doc.catch(() => pdfDocs.delete(u.pdf.file));
+      }
+      const page = await (await doc).getPage(u.pdf.page || 1);
+      // PDF points to canvas pixels: a point is ptsPerPx picture pixels'
+      // worth of the picture, which is ftPerPx feet each.
+      const scale = u.ftPerPx / u.pdf.ptsPerPx / res;
+      const viewport = page.getViewport({ scale, offsetX: (u.xFt - ox) / res, offsetY: (u.yFt - oy) / res });
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      return;
+    } catch {
+      // Read the picture instead.
+    }
+  }
+  const img = await loadImage(u.src);
+  ctx.drawImage(img, (u.xFt - ox) / res, (u.yFt - oy) / res, (u.widthPx * u.ftPerPx) / res, (u.heightPx * u.ftPerPx) / res);
+}
+
 /**
  * underlay: the floor's plan underlay; boundary: [[{col,row}...]] polygons;
  * existing: polygons of rooms already on the floor (left alone);
@@ -1341,19 +1382,17 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
   const cols = Math.ceil((Math.max(...all.map((p) => p.x)) + RASTER_MARGIN_FT - ox) / stepFt) + 1;
   const rows = Math.ceil((Math.max(...all.map((p) => p.y)) + RASTER_MARGIN_FT - oy) / stepFt) + 1;
   // Pixels per step: about the plan's own resolution, within a sensible budget.
-  let k = Math.round(stepFt / underlay.ftPerPx);
+  let k = Math.round(stepFt / readFtPerPx(underlay));
   k = Math.max(3, Math.min(24, k));
   while (k > 3 && cols * rows * k * k > 6e6) k--;
   const w = cols * k, h = rows * k, res = stepFt / k;
 
-  const img = await loadImage(underlay.src);
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(img, (underlay.xFt - ox) / res, (underlay.yFt - oy) / res,
-    (underlay.widthPx * underlay.ftPerPx) / res, (underlay.heightPx * underlay.ftPerPx) / res);
+  await drawPlan(ctx, underlay, ox, oy, res);
   // Text isn't walls: blank out every piece of PDF text (dimension figures,
   // door and window tags, room labels, notes) before looking for walls, so a
   // dimension's figures can't pair with its line and pass for a wall. The
@@ -1570,17 +1609,15 @@ export async function snapOutlinesToWalls({ underlay, grid, polys, reachFt = 2.5
   const ox = Math.min(...all.map((p) => p.x)) - M, oy = Math.min(...all.map((p) => p.y)) - M;
   const wFt = Math.max(...all.map((p) => p.x)) + M - ox, hFt = Math.max(...all.map((p) => p.y)) + M - oy;
   // About the plan's own resolution, within a sensible budget.
-  let res = Math.max(underlay.ftPerPx, 1 / 48);
+  let res = Math.max(readFtPerPx(underlay), 1 / 48);
   while ((wFt / res) * (hFt / res) > 6e6) res *= 1.25;
   const w = Math.ceil(wFt / res), h = Math.ceil(hFt / res);
-  const img = await loadImage(underlay.src);
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(img, (underlay.xFt - ox) / res, (underlay.yFt - oy) / res,
-    (underlay.widthPx * underlay.ftPerPx) / res, (underlay.heightPx * underlay.ftPerPx) / res);
+  await drawPlan(ctx, underlay, ox, oy, res);
   const rgba = ctx.getImageData(0, 0, w, h).data;
   const N = w * h;
   const gray = new Uint8Array(N);
@@ -1911,18 +1948,17 @@ async function boundaryFrom({ underlay, grid, point, text = [] }, withLines, cle
   const oy = Math.floor((underlay.yFt - M) / stepFt) * stepFt;
   const cols = Math.ceil((underlay.xFt + sheetW + M - ox) / stepFt) + 1;
   const rows = Math.ceil((underlay.yFt + sheetH + M - oy) / stepFt) + 1;
-  let k = Math.round(stepFt / underlay.ftPerPx);
+  let k = Math.round(stepFt / readFtPerPx(underlay));
   k = Math.max(3, Math.min(16, k));
   while (k > 3 && cols * rows * k * k > 8e6) k--;
   const w = cols * k, h = rows * k, res = stepFt / k, pxPerFt = 1 / res, N = w * h;
 
-  const img = await loadImage(underlay.src);
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(img, (underlay.xFt - ox) / res, (underlay.yFt - oy) / res, sheetW / res, sheetH / res);
+  await drawPlan(ctx, underlay, ox, oy, res);
   // The plan as drawn, before its text is blanked out: blanking a label that
   // hugs an outside wall can cut its outer line, and the sides are put on that
   // line at the end.

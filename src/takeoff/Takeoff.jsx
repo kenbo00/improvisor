@@ -27,7 +27,7 @@ import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
 import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText, pickRoomName, snapOutlinesToWalls } from '@/lib/autoRooms';
 import { pointInPoly } from '@/components/draw/roomGeometry';
-import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
+import { loadPdfJs, renderPlanFile, openPdf, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, readDrawingText, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
 import { FLOOR_COLOR_PALETTE } from '@/components/draw/FloorColorPicker';
 import { buildFloorDxf, dxfOrigin } from '@/lib/dxfExport';
@@ -436,6 +436,13 @@ export default function Takeoff() {
     : r.parts?.length > 1 ? null
       : [{ col: r.col, row: r.row }, { col: r.col + r.w, row: r.row }, { col: r.col + r.w, row: r.row + r.h }, { col: r.col, row: r.row + r.h }]);
 
+  // The floor's plan as the reading tools get it: a PDF carries its file and
+  // page, so they read the plan from its own lines (sharp on any computer).
+  const planOf = (floorId) => {
+    const u = underlays[floorId];
+    const file = underlayFiles.current[floorId];
+    return u && file && isPdfFile(file) && u.ptsPerPx ? { ...u, pdf: { file, page: u.page, ptsPerPx: u.ptsPerPx, open: openPdf } } : u;
+  };
   // Auto Boundary: a click on the plan (inside the building or outside it)
   // finds the building's outside outline. It stays open in the Boundary tools so its
   // corners and sides can be adjusted straight away.
@@ -448,7 +455,7 @@ export default function Takeoff() {
       await new Promise((r) => setTimeout(r, 30)); // let the busy state paint
       const file = underlayFiles.current[floorId];
       const text = file && isPdfFile(file) && u.ptsPerPx ? await pdfPageText(file, u.page, u.ptsPerPx, loadPdfJs) : [];
-      const pts = await autoBoundaryFromUnderlay({ underlay: u, grid: { cellWidthFt, cellHeightFt }, point, text });
+      const pts = await autoBoundaryFromUnderlay({ underlay: planOf(floorId), grid: { cellWidthFt, cellHeightFt }, point, text });
       const clean = pts ? cleanPolygon(pts) : [];
       if (clean.length < 3) {
         toast({ title: 'No outline found there', description: 'Click inside the building or just outside its walls, on the plan. Or use Boundary Box or Boundary Walls.' });
@@ -584,7 +591,7 @@ export default function Takeoff() {
       const text = file && isPdfFile(file) && u.ptsPerPx ? await pdfPageText(file, u.page, u.ptsPerPx, loadPdfJs) : [];
       const existing = rooms.filter((r) => r.floorId === floorId && r.visible !== false).flatMap((r) => roomPolygons(r, getOutlinePoints));
       const found = await autoRoomsFromUnderlay({
-        underlay: u, boundary: floorBoundaries[floorId] || null, existing, box, point, outline, text,
+        underlay: planOf(floorId), boundary: floorBoundaries[floorId] || null, existing, box, point, outline, text,
         // Half-foot steps: fine enough for rooms, coarse enough for clean edges.
         grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
       });
@@ -645,7 +652,7 @@ export default function Takeoff() {
       const guides = rooms.filter((r) => r.floorId === floorId && r.guide);
       let gPts = guides.map((r) => ({ id: r.id, pts: getOutlinePoints(r) })).filter((g) => g.pts?.length >= 3);
       if (gPts.length) {
-        const onWalls = await snapOutlinesToWalls({ underlay: u, grid: { cellWidthFt, cellHeightFt }, polys: gPts.map((g) => g.pts) });
+        const onWalls = await snapOutlinesToWalls({ underlay: planOf(floorId), grid: { cellWidthFt, cellHeightFt }, polys: gPts.map((g) => g.pts) });
         const bnd = floorBoundaries[floorId] || [];
         // (An outside wall with a big window in it is mostly glass: the
         // boundary, on its outer face, is what a side near it goes to.)
@@ -664,7 +671,7 @@ export default function Takeoff() {
         ...gPts.map((g) => g.pts),
       ];
       const found = await autoRoomsFromUnderlay({
-        underlay: u, boundary: floorBoundaries[floorId], existing, text,
+        underlay: planOf(floorId), boundary: floorBoundaries[floorId], existing, text,
         grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
       });
       // Rooms come out as rectangles only: an L or odd shape is split into
@@ -731,7 +738,7 @@ export default function Takeoff() {
         const cs = all.map((q) => q.col), rs = all.map((q) => q.row);
         const gBox = { col: Math.min(...cs), row: Math.min(...rs), w: Math.max(...cs) - Math.min(...cs), h: Math.max(...rs) - Math.min(...rs) };
         const gWins = gPts.length ? await autoRoomsFromUnderlay({
-          underlay: u, boundary: floorBoundaries[floorId], box: gBox, text,
+          underlay: planOf(floorId), boundary: floorBoundaries[floorId], box: gBox, text,
           existing: roomsNow.filter((r) => r.floorId === floorId && r.visible !== false && !gIds.has(r.id)).flatMap((r) => roomPolygons(r, getOutlinePoints)),
           openingsOn: gPts, grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
         }) : [];
@@ -807,7 +814,7 @@ export default function Takeoff() {
       const text = file && isPdfFile(file) && u.ptsPerPx ? await pdfPageText(file, u.page, u.ptsPerPx, loadPdfJs) : [];
       const ids = new Set(targets.map((t) => t.r.id));
       const found = await autoRoomsFromUnderlay({
-        underlay: u, boundary: floorBoundaries[floorId] || null, box, text,
+        underlay: planOf(floorId), boundary: floorBoundaries[floorId] || null, box, text,
         existing: onFloor.filter((r) => !ids.has(r.id)).flatMap((r) => roomPolygons(r, getOutlinePoints)),
         openingsOn: targets.map(({ r, pts }) => ({ id: r.id, pts })),
         grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
