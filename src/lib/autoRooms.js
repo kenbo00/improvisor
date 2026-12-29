@@ -1236,12 +1236,12 @@ async function planStyle(boundary, underlay, grid, text) {
 // a click (point) inside the boundary, or every room when neither is given.
 // existing: rooms already drawn (left alone). Returns
 // [{ pts, name, windows }] with corners in grid cells.
-export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [], grid, text = [], box = null, point = null, outline: traced = null, styleOnly = false }) {
+export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [], grid, text = [], box = null, point = null, outline: traced = null, styleOnly = false, openingsOn = null }) {
   const { cellWidthFt: cwFt, cellHeightFt: chFt, stepFt } = grid;
-  if (boundary && boundary.length && !traced && !styleOnly) boundary = await tightenBoundary(boundary, underlay, grid, text);
+  if (boundary && boundary.length && !traced && !styleOnly && !openingsOn) boundary = await tightenBoundary(boundary, underlay, grid, text);
   // One room from a box or a click: the plan's style (a load program's thin
   // inside walls, or an architect's) is judged once on the whole boundary.
-  const style = (box || point) && boundary && boundary.length && !styleOnly ? await planStyle(boundary, underlay, grid, text) : null;
+  const style = (box || point || openingsOn) && boundary && boundary.length && !styleOnly ? await planStyle(boundary, underlay, grid, text) : null;
   // Grid point to feet.
   const toFt = (p) => ({ x: p.col * cwFt, y: p.row * chFt });
   // A dragged box (one room): look a little past it so the walls at its edge
@@ -1253,7 +1253,9 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
       { col: box.col + box.w + mc, row: box.row + box.h + mr }, { col: box.col - mc, row: box.row + box.h + mr }];
   })() : null;
   const area = traced ? [traced] : boxPoly ? [boxPoly] : boundary;
-  const all = area.flat().map(toFt);
+  // Openings only (Auto Openings): read the plan over the box and the whole
+  // of each room in it, so every wall is seen end to end.
+  const all = (openingsOn ? [...area, ...openingsOn.map((r) => r.pts)] : area).flat().map(toFt);
   if (!all.length) return [];
   // A margin round the area so the outside walls (and their windows) are seen whole.
   const RASTER_MARGIN_FT = 2.5;
@@ -1362,7 +1364,11 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
       margin: Math.round(BOX_MARGIN_FT / stepFt),
     };
   }
-  const result = detectRooms({ gray, inside, excluded, w, h, k, stepFt, box: boxArg, style, styleOnly });
+  // Openings only: no rooms are looked for, just the ink level and the
+  // plan's style that the window and open-wall finders need.
+  const result = openingsOn
+    ? { rooms: [], thr: Math.min(215, Math.max(100, otsu(gray, inside))), thinWalls: !!style, labelAt: () => 0 }
+    : detectRooms({ gray, inside, excluded, w, h, k, stepFt, box: boxArg, style, styleOnly });
   if (styleOnly) return result;
 
   // Names: PDF text that lands in each room.
@@ -1374,8 +1380,7 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
     if (!byRoom.has(L)) byRoom.set(L, []);
     byRoom.get(L).push({ ...t, size: t.size * underlay.ftPerPx, x: fx, y: fy });
   }
-  // Windows on each room's outside walls (single-room picks only: it's the
-  // room the person asked for, and the scan is along its few walls).
+  // Windows and doors on each room's outside walls.
   const pxPerFt = 1 / res;
   let wallsAll = null, inkAll = null;
   const outsideEdges = (boundary || []).flatMap((poly) => poly.map((a, i) => [toFt(a), toFt(poly[(i + 1) % poly.length])]));
@@ -1390,7 +1395,8 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
     }
     return findWindows({ ptsFt, outsideEdges, wallsAll, inkAll, w, h, ox, oy, res, text: textFt, thinWalls: !!result.thinWalls });
   };
-  // Open walls shared with rooms already drawn.
+  // Open walls shared with rooms already drawn (and, in a scan, with the
+  // rooms found before this one).
   const existingFt = existing.map((poly) => poly.map(toFt));
   // Open walls (no door) between a found room and the rooms already drawn.
   const openingsFor = (ptsFt) => {
@@ -1403,6 +1409,19 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
     return findWallOpenings({ ptsFt, existingFt, wallsAll, inkAll, w, h, ox, oy, res, thinWalls: !!result.thinWalls });
   };
   const textFt = text.map((t) => ({ str: t.str, x: underlay.xFt + t.x * underlay.ftPerPx, y: underlay.yFt + t.y * underlay.ftPerPx }));
+  const atGrid = (wi) => ({ ...wi, at: { col: wi.x / cwFt, row: wi.y / chFt } });
+  if (openingsOn) {
+    // Each room's windows and doors, and open walls to the other rooms given.
+    return openingsOn.map((r) => {
+      const ptsFt = r.pts.map(toFt);
+      const others = openingsOn.filter((o) => o !== r).map((o) => o.pts.map(toFt));
+      const before = existingFt.length;
+      existingFt.push(...others);
+      const windows = [...windowsFor(ptsFt), ...openingsFor(ptsFt)].map(atGrid);
+      existingFt.length = before;
+      return { id: r.id, windows };
+    });
+  }
   return result.rooms.map((r) => {
     // Grid point (in steps) outside the floor's boundary.
     const outsideB = inBoundary ? (cx, cy) => {
@@ -1412,9 +1431,10 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
     const outline = straightenJogs(r.outline, Math.round(0.8 / stepFt), Math.round(6.5 / stepFt), outsideB);
     const pts = outline.map(([cx, cy]) => ({ col: (ox + cx * stepFt) / cwFt, row: (oy + cy * stepFt) / chFt }));
     const ptsFt = pts.map((p) => ({ x: p.col * cwFt, y: p.row * chFt }));
-    const windows = (box || point || traced) ? [...windowsFor(ptsFt), ...openingsFor(ptsFt)].map((wi) => ({
-      ...wi, at: { col: wi.x / cwFt, row: wi.y / chFt },
-    })) : [];
+    const windows = [...windowsFor(ptsFt), ...openingsFor(ptsFt)].map(atGrid);
+    // A scan finds the rooms together: the next one meets this one as a room
+    // already there, for the open walls between them.
+    if (!(box || point || traced)) existingFt.push(ptsFt);
     const area = Math.abs(outline.reduce((a, [x, y], i) => { const [x2, y2] = outline[(i + 1) % outline.length]; return a + x * y2 - x2 * y; }, 0)) / 2;
     return { pts, name: pickRoomName(byRoom.get(r.id) || []), sqft: area * stepFt * stepFt, windows };
   });

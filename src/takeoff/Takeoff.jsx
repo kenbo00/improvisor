@@ -488,11 +488,25 @@ export default function Takeoff() {
       ...(stairs ? { stairs: true } : {}),
     };
     // Windows and doors found on the room's outside walls go straight onto it.
+    const wins = openingsOnto(id, f.pts, f.windows || [], floorId, roomsNow, openingsNow);
+    return { room, wins };
+  };
+  // Windows, doors and open walls read from the plan (windows: [{ kind, at,
+  // widthIn, … }]) as openings on room `id` (outline pts). An open wall goes
+  // on the room beside it too. Where the room (or that one) already has an
+  // opening of the same kind at that spot, none is added. Returns the new
+  // openings without changing state.
+  const openingsOnto = (id, pts, windows, floorId, roomsNow, openingsNow) => {
     const wins = [];
-    for (const wi of f.windows || []) {
+    // Wall length (inches) of side i of an outline.
+    const sideIn = (poly, i) => { const A = poly[i], B = poly[(i + 1) % poly.length]; return Math.hypot((B.col - A.col) * cellWidthFt, (B.row - A.row) * cellHeightFt) * 12; };
+    // Is there already an opening of this type on that room near that spot?
+    const taken = (roomId, poly, hit, type, widthIn) => [...openingsNow, ...wins].some((o) => o.roomId === roomId && o.type === type
+      && o.wallIdx === hit.wallIdx && Math.abs(o.t - hit.t) * sideIn(poly, hit.wallIdx) < ((o.width || 0) + widthIn) / 2);
+    for (const wi of windows) {
       let best = null, bestD = 1.25 / Math.min(cellWidthFt, cellHeightFt);
-      f.pts.forEach((A, i) => {
-        const B = f.pts[(i + 1) % f.pts.length];
+      pts.forEach((A, i) => {
+        const B = pts[(i + 1) % pts.length];
         const horiz = Math.abs(A.row - B.row) < 1e-6, vert = Math.abs(A.col - B.col) < 1e-6;
         if (wi.horiz ? !horiz : !vert) return;
         const d = wi.horiz ? Math.abs(A.row - wi.at.row) : Math.abs(A.col - wi.at.col);
@@ -501,6 +515,7 @@ export default function Takeoff() {
         bestD = d; best = { wallIdx: i, t };
       });
       if (!best) continue;
+      if (taken(id, pts, best, wi.kind === 'window' ? 'window' : 'door', wi.widthIn)) continue;
       if (wi.kind === 'opening' || (wi.kind === 'door' && wi.interior)) {
         // An open wall, or a door, between this room and one already drawn:
         // on both rooms (it's the same opening seen from each side). A door
@@ -510,7 +525,7 @@ export default function Takeoff() {
           : { doorType: wi.widthIn >= 60 ? 'double' : 'single', height: wi.heightIn || 80, swing: wi.swing || 'bottom-right', interior: true };
         wins.push({ id: `op-${dimSeq++}`, type: 'door', roomId: id, wallIdx: best.wallIdx, t: best.t, width: wi.widthIn, ...props });
         for (const r of roomsNow) {
-          if (r.floorId !== floorId || r.visible === false) continue;
+          if (r.id === id || r.floorId !== floorId || r.visible === false) continue;
           const rp = getOutlinePoints(r);
           if (!rp || rp.length < 3) continue;
           let hit = null, hitD = 0.75 / Math.min(cellWidthFt, cellHeightFt);
@@ -524,8 +539,7 @@ export default function Takeoff() {
             hitD = d; hit = { wallIdx: i, t };
           });
           // Not where that room already has a door or opening.
-          const len = hit && (() => { const A = rp[hit.wallIdx], B = rp[(hit.wallIdx + 1) % rp.length]; return Math.hypot((B.col - A.col) * cellWidthFt, (B.row - A.row) * cellHeightFt) * 12; })();
-          if (hit && ![...openingsNow, ...wins].some((o) => o.roomId === r.id && o.type === 'door' && o.wallIdx === hit.wallIdx && Math.abs(o.t - hit.t) * len < ((o.width || 0) + wi.widthIn) / 2)) {
+          if (hit && !taken(r.id, rp, hit, 'door', wi.widthIn)) {
             wins.push({ id: `op-${dimSeq++}`, type: 'door', roomId: r.id, wallIdx: hit.wallIdx, t: hit.t, width: wi.widthIn, ...props });
           }
         }
@@ -542,7 +556,7 @@ export default function Takeoff() {
         });
       }
     }
-    return { room, wins };
+    return wins;
   };
 
   // Auto Room: read a room's walls, doors and windows from the plan inside a box
@@ -642,6 +656,59 @@ export default function Takeoff() {
       toast({ title: `Found ${added.length} room${added.length === 1 ? '' : 's'}`, description: 'Check them over: Combine rooms that were split, click any missed with Auto Room, Delete what\u2019s wrong, or Undo.' });
     } catch (err) {
       toast({ title: 'Auto Scan failed', description: err?.message || 'Could not read the plan.', variant: 'destructive' });
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+  // Auto Openings: read the windows and doors (and open walls between rooms)
+  // inside a dragged box and add them to the rooms they're on. Openings the
+  // rooms already have are left alone. One Undo step.
+  const autoOpeningsInBox = async (box) => {
+    const floorId = activeFloorId;
+    const u = underlays[floorId];
+    if (!u?.src || autoBusy) return;
+    const inBox = (p) => p.col >= box.col && p.col <= box.col + box.w && p.row >= box.row && p.row <= box.row + box.h;
+    const onFloor = rooms.filter((r) => r.floorId === floorId && r.visible !== false && !r.openToBelow);
+    // Rooms whose outline reaches into the box.
+    const targets = onFloor.map((r) => ({ r, pts: getOutlinePoints(r) })).filter(({ pts }) => {
+      if (!pts || pts.length < 3) return false;
+      const cs = pts.map((q) => q.col), rs = pts.map((q) => q.row);
+      return Math.min(...cs) <= box.col + box.w && Math.max(...cs) >= box.col && Math.min(...rs) <= box.row + box.h && Math.max(...rs) >= box.row;
+    });
+    if (!targets.length) {
+      toast({ title: 'No rooms there', description: 'Make the rooms first, then drag a box over their windows and doors.' });
+      return;
+    }
+    setAutoBusy(true);
+    try {
+      await new Promise((r) => setTimeout(r, 30)); // let the busy state paint
+      const file = underlayFiles.current[floorId];
+      const text = file && isPdfFile(file) && u.ptsPerPx ? await pdfPageText(file, u.page, u.ptsPerPx, loadPdfJs) : [];
+      const ids = new Set(targets.map((t) => t.r.id));
+      const found = await autoRoomsFromUnderlay({
+        underlay: u, boundary: floorBoundaries[floorId] || null, box, text,
+        existing: onFloor.filter((r) => !ids.has(r.id)).flatMap((r) => roomPolygons(r, getOutlinePoints)),
+        openingsOn: targets.map(({ r, pts }) => ({ id: r.id, pts })),
+        grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
+      });
+      let openingsNow = openings;
+      const added = [];
+      for (const { id, windows } of found) {
+        const t = targets.find((x) => x.r.id === id);
+        const wins = openingsOnto(id, t.pts, windows.filter((wi) => inBox(wi.at)), floorId, rooms, openingsNow);
+        openingsNow = [...openingsNow, ...wins];
+        added.push(...wins);
+      }
+      if (!added.length) {
+        toast({ title: 'No new windows or doors found', description: floorBoundaries[floorId]?.length ? 'Nothing new turned up in the box. Add any that were missed with Window or Door.' : 'Windows and doors are read along the outside walls: set the boundary first (Boundary tools).' });
+        return;
+      }
+      commit();
+      setOpenings(openingsNow);
+      const nWin = added.filter((o) => o.type === 'window').length, nDoor = added.length - nWin;
+      toast({ title: `Added ${[nWin && `${nWin} window${nWin === 1 ? '' : 's'}`, nDoor && `${nDoor} door${nDoor === 1 ? '' : 's'}`].filter(Boolean).join(' and ')}`, description: 'Check them over; Undo takes them all back.' });
+    } catch (err) {
+      toast({ title: 'Auto Openings failed', description: err?.message || 'Could not read the plan.', variant: 'destructive' });
     } finally {
       setAutoBusy(false);
     }
@@ -779,6 +846,11 @@ export default function Takeoff() {
   const addRoom = ({ col, row, w, h }) => {
     if (drawTarget === 'auto-boundary') {
       autoBoundaryAt({ col: col + w / 2, row: row + h / 2 });
+      return;
+    }
+    if (drawTarget === 'auto-openings') {
+      if (w < 1 || h < 1) toast({ title: 'Drag a box', description: 'Drag a box over the windows and doors to add; they go on the rooms they\u2019re on.' });
+      else autoOpeningsInBox({ col, row, w, h });
       return;
     }
     if (drawTarget === 'auto' || drawTarget === 'auto-stairs') {
