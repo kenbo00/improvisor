@@ -608,6 +608,21 @@ export default function Takeoff() {
       setAutoBusy(false);
     }
   };
+  // The part of an outline that lies inside the floor's boundary, as one or
+  // more outlines ([] when it's all outside). Slivers under half a square
+  // foot past the boundary (a wall face drawn a hair outside it) don't count.
+  const insideBoundary = (pts, floorId) => {
+    const bnd = floorBoundaries[floorId];
+    if (!bnd?.length) return [pts];
+    try {
+      const half = 0.5 / (cellWidthFt * cellHeightFt);
+      const outside = subtractAll([pts], bnd).filter((q) => polygonArea(q) >= half);
+      if (!outside.length) return [pts];
+      return subtractAll([pts], outside).map(cleanPolygon).filter((q) => q.length >= 3 && polygonArea(q) >= half);
+    } catch {
+      return [pts];
+    }
+  };
   // Auto Scan: read every room inside the boundary at once (the rooms already
   // drawn are left as they are) and add them all as one Undo step. The new
   // rooms come out selected, so they stand out and Delete clears them.
@@ -636,6 +651,9 @@ export default function Takeoff() {
       const usable = found
         .map((f) => f?.pts && { ...f, pts: fitAroundExisting(snapToWalls(f.pts, 1), floorId).pts })
         .filter((f) => f?.pts?.length >= 3)
+        // Nothing outside the boundary: a room reaching past it is cut back
+        // to it, and one wholly outside is dropped.
+        .flatMap((f) => insideBoundary(f.pts, floorId).map((pts) => ({ ...f, pts })))
         .flatMap((f) => rectanglePieces(f.pts, 10 / cellSqFt)
           // The room's name goes on its biggest piece.
           .map((pts, i) => ({ ...f, pts, name: i === 0 ? f.name : '' })))
