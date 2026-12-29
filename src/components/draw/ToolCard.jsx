@@ -85,7 +85,8 @@ const HELP = {
     ['Boundary Box', 'Drag a rectangle around the whole floor.'],
     ['Boundary Walls', 'Click each outside corner, then the first corner again.'],
     ['Leftover → Rooms', 'Makes the unassigned parts of the boundary into rooms. Click one unassigned area first to make just that one a room; press Delete on it if it isn\'t part of the house.'],
-    ['Adjusting', 'Drag the boundary\'s dark corner squares, or the white squares mid-side.'],
+    ['Edit Boundary', 'Any boundary (Auto Boundary, Box or Walls) can be adjusted: pick Edit Boundary, then drag its dark corner squares, or the white squares mid-side to move a whole side.'],
+    ['Inner Room / Inner Walls', 'Inner boundaries: trace each room you want read a certain way, as a rectangle (Inner Room) or corner by corner (Inner Walls). They show as orange dashed outlines and can be stretched, moved or deleted like rooms. Auto Scan turns each into its room, named from the plan, with its windows and doors, and reads the rest of the floor around them.'],
     ['Next', 'Once the boundary is set, draw the rooms with the Draw tools; they snap to it and take their space out of it.'],
   ],
   draw: [
@@ -208,6 +209,12 @@ export default function ToolCard(p) {
               title={hasUnderlay ? 'Click the building on the plan: its outside walls become the boundary' : 'Import a plan first'} />
             <Tile icon={SquareDashed} label="Boundary Box" active={mode === 'draw' && drawTarget === 'boundary'} onClick={() => pickDraw('boundary', 'draw')} title="Drag a rectangle around the whole floor" />
             <Tile icon={Spline} label="Boundary Walls" active={mode === 'wall' && drawTarget === 'boundary'} onClick={() => pickDraw('boundary', 'wall')} title="Click each outside corner of the floor; click the first corner to close" />
+            <Tile icon={SquarePen} label="Edit Boundary" active={mode === 'select'} disabled={!hasBoundary} onClick={() => { setDrawTarget?.('room'); setMode('select'); setActiveOpening(null); }}
+              title="Drag the dark corner squares to move a corner, or the white squares in the middle of a side to move that side" />
+            <Tile icon={RoomIcon} label="Inner Room" active={mode === 'draw' && drawTarget === 'inner'} onClick={() => pickDraw('inner', 'draw')}
+              title="Inner boundary: drag a rectangle over one room. Auto Scan makes it that room, named from the plan, with its windows and doors" />
+            <Tile icon={WallByWallIcon} label="Inner Walls" active={mode === 'wall' && drawTarget === 'inner'} onClick={() => pickDraw('inner', 'wall')}
+              title="Inner boundary: click each corner of one room, then the first corner again. Auto Scan makes it that room" />
             <Tile icon={SquarePlus}
               label={leftoverSelected ? 'Leftover → Room' : 'Leftover → Rooms'}
               disabled={!hasBoundary || !leftoverCount}
@@ -215,6 +222,9 @@ export default function ToolCard(p) {
               title={leftoverSelected ? 'Make the clicked leftover area a room' : 'Make every leftover area on this floor a room'} />
             <Tile icon={Trash2} label="Remove Boundary" disabled={!hasBoundary} onClick={onRemoveBoundary} title="Remove this floor's boundary (rooms stay)" />
           </Grid>
+          {hasBoundary && mode === 'select' && (
+            <Hint>Drag the dark corner squares or the white side squares on the boundary to adjust it.</Hint>
+          )}
           {hasBoundary && (
             <Hint>
               {leftoverCount

@@ -25,7 +25,7 @@ import SimpleModal from '@/components/draw/SimpleModal';
 import ToolCard from '@/components/draw/ToolCard';
 import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
-import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText } from '@/lib/autoRooms';
+import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText, pickRoomName } from '@/lib/autoRooms';
 import { pointInPoly } from '@/components/draw/roomGeometry';
 import { loadPdfJs, renderPlanFile, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, readDrawingText, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
@@ -674,7 +674,9 @@ export default function Takeoff() {
         { col: 0.2 / cellWidthFt, row: 0.2 / cellHeightFt },
         // Never across a wall (a counter line or no line at all is fine).
         (a, b) => !found.wallAlong?.(a, b));
-      if (!scanned.length) {
+      // Inner boundaries traced on this floor: each becomes its room.
+      const guides = rooms.filter((r) => r.floorId === floorId && r.guide);
+      if (!scanned.length && !guides.length) {
         toast({ title: 'No rooms found', description: 'Nothing room-shaped turned up inside the boundary. Click rooms one at a time with Auto Room instead.' });
         return;
       }
@@ -688,6 +690,31 @@ export default function Takeoff() {
         roomsNow = [...roomsNow, room];
         openingsNow = [...openingsNow, ...wins];
         added.push(room.id);
+      }
+      if (guides.length) {
+        // Each inner boundary becomes a room just as traced, named from the
+        // plan's label inside it, with the windows and doors on its walls.
+        const gPts = guides.map((r) => ({ id: r.id, pts: getOutlinePoints(r) })).filter((g) => g.pts?.length >= 3);
+        const all = gPts.flatMap((g) => g.pts);
+        const cs = all.map((q) => q.col), rs = all.map((q) => q.row);
+        const gBox = { col: Math.min(...cs), row: Math.min(...rs), w: Math.max(...cs) - Math.min(...cs), h: Math.max(...rs) - Math.min(...rs) };
+        const gIds = new Set(gPts.map((g) => g.id));
+        const gWins = gPts.length ? await autoRoomsFromUnderlay({
+          underlay: u, boundary: floorBoundaries[floorId], box: gBox, text,
+          existing: roomsNow.filter((r) => r.floorId === floorId && r.visible !== false && !gIds.has(r.id)).flatMap((r) => roomPolygons(r, getOutlinePoints)),
+          openingsOn: gPts, grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
+        }) : [];
+        const items = text.map((t) => ({ ...t, size: t.size * u.ftPerPx, x: u.xFt + t.x * u.ftPerPx, y: u.yFt + t.y * u.ftPerPx }));
+        for (const g of gPts) {
+          const name = pickRoomName(items.filter((t) => pointInPoly(t.x / cellWidthFt, t.y / cellHeightFt, g.pts)));
+          let label = name || `Room ${roomsNow.filter((r) => !r.guide).length + 1}`;
+          for (let n = 2; taken.has(label); n++) label = `${name || 'Room'} ${n}`;
+          taken.add(label);
+          roomsNow = roomsNow.map((r) => (r.id === g.id ? { ...r, guide: undefined, label } : r));
+          const wins = openingsOnto(g.id, g.pts, gWins.find((x) => x.id === g.id)?.windows || [], floorId, roomsNow, openingsNow);
+          openingsNow = [...openingsNow, ...wins];
+          added.push(g.id);
+        }
       }
       setRooms(roomsNow);
       setOpenings(openingsNow);
@@ -883,6 +910,13 @@ export default function Takeoff() {
 
   // Room tool drag finished: add a rectangle room, or hand the box to Auto Room /
   // Auto Boundary when one of those tools is active.
+  // What a room drawn now is: an ordinary room, or (Inner Room / Inner Walls,
+  // in the Boundary tools) an inner boundary, a dashed outline of one room
+  // that Auto Scan turns into that room, named from the plan, with its
+  // windows and doors.
+  const newRoomKind = (prev) => (drawTarget === 'inner'
+    ? { guide: true, label: `Inner ${prev.filter((r) => r.guide).length + 1}` }
+    : { label: `Room ${prev.length + 1}` });
   const addRoom = ({ col, row, w, h }) => {
     if (drawTarget === 'auto-boundary') {
       autoBoundaryAt({ col: col + w / 2, row: row + h / 2 });
@@ -930,9 +964,9 @@ export default function Takeoff() {
     commit();
     setRooms((prev) => [
       ...prev,
-      { id: newId, ...box, ...(isRect(pts) ? {} : { polyPts: pts }), label: `Room ${prev.length + 1}`, dimWOffset: -1.5, dimHOffset: -1.5, floorId: activeFloorId },
+      { id: newId, ...box, ...(isRect(pts) ? {} : { polyPts: pts }), ...newRoomKind(prev), dimWOffset: -1.5, dimHOffset: -1.5, floorId: activeFloorId },
     ]);
-    if (fit.inside) offerSubtract(newId, pts);
+    if (fit.inside && drawTarget !== 'inner') offerSubtract(newId, pts);
     setSelectedRoomId(newId);
     setSelectedRoomIds([]);
     // The drawing tool stays on, for the next room, until another is chosen.
@@ -966,12 +1000,12 @@ export default function Takeoff() {
       ...prev,
       {
         id: newId, col: minCol, row: minRow, w: maxCol - minCol, h: maxRow - minRow,
-        label: `Room ${prev.length + 1}`,
+        ...newRoomKind(prev),
         polyPts: pts.map((p) => ({ col: p.col, row: p.row })),
         dimWOffset: -1.5, dimHOffset: -1.5, floorId: activeFloorId,
       },
     ]);
-    if (fit.inside) offerSubtract(newId, pts);
+    if (fit.inside && drawTarget !== 'inner') offerSubtract(newId, pts);
     setSelectedRoomId(newId);
     setSelectedRoomIds([]);
     // The drawing tool stays on, for the next room, until another is chosen.
@@ -2176,9 +2210,11 @@ export default function Takeoff() {
     const pdfName = Object.values(planLog || {})[0]?.name || '';
     const base = String(projectInfo.name || pdfName || fileName || 'plan').replace(/\.[^.]+$/, '').replace(/[^\w .-]+/g, '').trim() || 'plan';
     // One origin (lower-left corner of the whole house, every floor) so floors exported apart still stack.
-    const origin = dxfOrigin(rooms, Object.values(floorBoundaries || {}).flat());
+    // Inner boundaries are guides for Auto Scan, not rooms: never exported.
+    const realRooms = rooms.filter((r) => !r.guide);
+    const origin = dxfOrigin(realRooms, Object.values(floorBoundaries || {}).flat());
     const files = floorIds.map((fid) => {
-      const { text, roomCount, boundaryCount } = buildFloorDxf({ rooms, openings, floorId: fid, cellWidthFt, cellHeightFt, boundary: floorBoundaries[fid] || null, origin });
+      const { text, roomCount, boundaryCount } = buildFloorDxf({ rooms: realRooms, openings, floorId: fid, cellWidthFt, cellHeightFt, boundary: floorBoundaries[fid] || null, origin });
       const floorName = floors.find((f) => f.id === fid)?.name || 'Floor';
       const name = floors.length > 1 ? `${base} - ${floorName}.dxf` : `${base}.dxf`;
       return { text, roomCount: roomCount + boundaryCount, name: name.replace(/[^\w .-]+/g, '') };

@@ -1830,10 +1830,10 @@ export default function DrawCanvas({
     if (mode === 'pan') return;
     if (mode === 'wall') {
       const { col, row } = wallPoint(e);
-      // Click the first vertex (within half a cell) to close and create the room.
+      // Click near the first corner (within 9") to close the outline.
       if (wallPts.length >= 3) {
         const first = wallPts[0];
-        if (Math.hypot(col - first.col, row - first.row) < 0.5) {
+        if (Math.hypot((col - first.col) * cellWidthFt, (row - first.row) * cellHeightFt) < 0.75) {
           onAddWallRoom?.(wallPts);
           setWallPts([]);
           return;
@@ -2343,10 +2343,13 @@ export default function DrawCanvas({
         // An open-to-below area and an unconditioned room are solid white,
         // whatever their shape (the outline still shows the selection).
         const white = room.openToBelow || uncond;
-        const fillColor = white ? '#ffffff' : baseFill;
+        const fillColor = white ? '#ffffff' : room.guide ? '#fb923c' : baseFill;
         const fillOpacity = white ? 1 : (selected ? 0.3 : 0.1);
-        const strokeColor = selected ? 'hsl(var(--accent))' : (fc || 'hsl(var(--secondary))');
+        // An inner boundary (a guide for Auto Scan): an orange dashed outline.
+        const guide = !!room.guide;
+        const strokeColor = selected ? 'hsl(var(--accent))' : guide ? '#ea580c' : (fc || 'hsl(var(--secondary))');
         const strokeW = selected ? 3 : 2;
+        const dash = guide ? '10 6' : undefined;
         const hasParts = Array.isArray(room.parts) && room.parts.length > 1;
         const hasPoly = Array.isArray(room.polyPts) && room.polyPts.length >= 3;
         const labelCenter = hasPoly
@@ -2401,6 +2404,7 @@ export default function DrawCanvas({
                 fillOpacity={fillOpacity}
                 stroke={strokeColor}
                 strokeWidth={strokeW}
+                strokeDasharray={dash}
                 strokeLinejoin="miter"
               />
             ) : hasParts ? (
@@ -2410,6 +2414,7 @@ export default function DrawCanvas({
                 fillOpacity={fillOpacity}
                 stroke={strokeColor}
                 strokeWidth={strokeW}
+                strokeDasharray={dash}
                 strokeLinejoin="miter"
                 fillRule="evenodd"
               />
@@ -2421,6 +2426,7 @@ export default function DrawCanvas({
                 fillOpacity={fillOpacity}
                 stroke={strokeColor}
                 strokeWidth={strokeW}
+                strokeDasharray={dash}
               />
             )}
             {room.stairs && !hasParts && (() => {
