@@ -612,6 +612,8 @@ export function detectRooms({ gray, inside, excluded, w, h, k, stepFt, box = nul
   const cw = Math.floor(w / k), ch = Math.floor(h / k);
   const cl = new Int32Array(cw * ch);
   const cellOpen = new Uint8Array(cw * ch);
+  // Steps that are mostly wall (or a line read as one).
+  const cellWall = new Uint8Array(cw * ch);
   const tally = new Map();
   for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
     const ci = cy * cw + cx;
@@ -619,13 +621,22 @@ export function detectRooms({ gray, inside, excluded, w, h, k, stepFt, box = nul
     cellOpen[ci] = mask[centre];
     if (!cellOpen[ci]) continue;
     tally.clear();
+    let inkN = 0;
     for (let y = cy * k; y < cy * k + k; y++) for (let x = cx * k; x < cx * k + k; x++) {
       const L = labels[y * w + x]; if (L) tally.set(L, (tally.get(L) || 0) + 1);
+      inkN += ink[y * w + x];
     }
+    // (A 4" wall can straddle two steps: a third of a step is enough.)
+    cellWall[ci] = inkN * 3 >= k * k ? 1 : 0;
     let best = 0, bestN = 0;
     for (const [L, c] of tally) if (c > bestN) { best = L; bestN = c; }
     cl[ci] = best;
   }
+  // Floor first, then walls: an empty step by a wall takes the room on
+  // its own side, not whichever room spread round through the wall.
+  const cellFloor = new Uint8Array(cw * ch);
+  for (let i = 0; i < cellFloor.length; i++) cellFloor[i] = cellOpen[i] && !cellWall[i] ? 1 : 0;
+  spread(cl, cellFloor, cw, ch);
   spread(cl, cellOpen, cw, ch);
 
   // Wall mode: doors and open walls are closed, so the floor reached from a
@@ -689,8 +700,13 @@ export function detectRooms({ gray, inside, excluded, w, h, k, stepFt, box = nul
     for (let cy = 1; cy < ch - 1; cy++) for (let cx = 1; cx < cw - 1; cx++) {
       const ci = cy * cw + cx; if (!cellOpen[ci] || !cl[ci]) continue;
       tally.clear();
+      // Floor goes by the floor around it, not by the wall beside it (whose
+      // steps carry whichever room reached them first): a narrow nook past a
+      // wall isn't pulled over to the room on the far side.
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const L = cl[ci + dy * cw + dx]; if (L) tally.set(L, (tally.get(L) || 0) + 1);
+        const q = ci + dy * cw + dx;
+        if (!cellWall[ci] && cellWall[q]) continue;
+        const L = cl[q]; if (L) tally.set(L, (tally.get(L) || 0) + 1);
       }
       for (const [L, c] of tally) if (c >= 6 && L !== cl[ci]) next[ci] = L;
     }
@@ -716,17 +732,78 @@ export function detectRooms({ gray, inside, excluded, w, h, k, stepFt, box = nul
       if (!pieces.has(L)) pieces.set(L, []);
       pieces.get(L).push(cells);
     }
+    // A piece walled in on every side (a vanity nook behind a wall, say) is
+    // never handed to a neighbour: that would carry the room across the
+    // wall. It stays a space of its own. Only pieces that open onto a
+    // neighbour's floor (no wall between) join it.
+    // (Open along at least a foot: one step's touch at a wall's end is a
+    // corner of the wall, not floor.)
+    const opensOut = (cells, L) => {
+      let touch = 0;
+      for (const p of cells) {
+        if (cellWall[p]) continue;
+        const x = p % cw;
+        for (const q of [x > 0 ? p - 1 : -1, x < cw - 1 ? p + 1 : -1, p - cw, p + cw]) {
+          if (q >= 0 && q < cw * ch && cl[q] && cl[q] !== L && !cellWall[q] && ++touch >= 2) return true;
+        }
+      }
+      return false;
+    };
+    let maxL = 0;
+    for (let i = 0; i < cl.length; i++) if (cl[i] > maxL) maxL = cl[i];
     let changed = false;
-    for (const list of pieces.values()) {
+    for (const [L, list] of pieces) {
       list.sort((a, b) => b.length - a.length);
       list.forEach((cells, i) => {
-        if (i > 0 || cells.length < minCells) { cells.forEach((p) => { cl[p] = 0; }); changed = true; }
+        if (!(i > 0 || cells.length < minCells)) return;
+        if (!opensOut(cells, L)) {
+          // A stray piece walled off from the rest of its room: a space of its own.
+          if (i > 0) { maxL++; cells.forEach((p) => { cl[p] = maxL; }); changed = true; }
+          return;
+        }
+        cells.forEach((p) => { cl[p] = 0; }); changed = true;
       });
     }
     if (!changed) break;
+    spread(cl, cellFloor, cw, ch);
     spread(cl, cellOpen, cw, ch);
   }
 
+  // A room's floor is one piece: floor of its label that's cut off from the
+  // rest by a wall (a nook past the wall that got the label anyway) is let go.
+  {
+    const seenF = new Uint8Array(cl.length);
+    const best = new Map(); // label -> biggest floor piece
+    const pieceOf = [];
+    for (let s0 = 0; s0 < cl.length; s0++) {
+      if (seenF[s0] || !cl[s0] || cellWall[s0]) continue;
+      const L = cl[s0], cells = [s0], st = [s0];
+      seenF[s0] = 1;
+      while (st.length) {
+        const p = st.pop(), x = p % cw;
+        for (const q of [x > 0 ? p - 1 : -1, x < cw - 1 ? p + 1 : -1, p - cw, p + cw]) {
+          if (q >= 0 && q < cl.length && !seenF[q] && cl[q] === L && !cellWall[q]) { seenF[q] = 1; cells.push(q); st.push(q); }
+        }
+      }
+      pieceOf.push({ L, cells });
+      if (!best.has(L) || best.get(L).length < cells.length) best.set(L, cells);
+    }
+    for (const { L, cells } of pieceOf) if (best.get(L) !== cells) for (const p of cells) cl[p] = 0;
+  }
+  // Wall steps belong to the room whose floor they're next to. One that's
+  // only next to other wall steps (a nook too narrow for its own floor, past
+  // a wall) is left out, so no room reaches across a wall to it.
+  {
+    const keep = cl.slice();
+    for (let i = 0; i < cl.length; i++) {
+      if (!cellWall[i] || !cl[i]) continue;
+      const x = i % cw, L = cl[i];
+      const byFloor = [x > 0 ? i - 1 : -1, x < cw - 1 ? i + 1 : -1, i - cw, i + cw]
+        .some((q) => q >= 0 && q < cl.length && cl[q] === L && !cellWall[q]);
+      if (!byFloor) keep[i] = 0;
+    }
+    cl.set(keep);
+  }
   // A room entirely inside another (no edge on anything else) merges into it.
   const ids = [...new Set(cl)].filter(Boolean);
   const rooms = [];
@@ -1422,7 +1499,7 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
       return { id: r.id, windows };
     });
   }
-  return result.rooms.map((r) => {
+  const list = result.rooms.map((r) => {
     // Grid point (in steps) outside the floor's boundary.
     const outsideB = inBoundary ? (cx, cy) => {
       const X = Math.round(cx * k), Y = Math.round(cy * k);
@@ -1438,6 +1515,42 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
     const area = Math.abs(outline.reduce((a, [x, y], i) => { const [x2, y2] = outline[(i + 1) % outline.length]; return a + x * y2 - x2 * y; }, 0)) / 2;
     return { pts, name: pickRoomName(byRoom.get(r.id) || []), sqft: area * stepFt * stepFt, windows };
   });
+  // Is there a real wall along this straight edge (grid points a, b)? Over
+  // half its length, a wall band (3" or more) drawn in black on the line. A
+  // counter's edge or a fixture (drawn in grey), or no line at all, isn't.
+  list.wallAlong = (a, b) => {
+    if (result.thr == null) return false;
+    if (!wallsAll) {
+      inkAll = new Uint8Array(w * h);
+      for (let i = 0; i < inkAll.length; i++) inkAll[i] = gray[i] < result.thr ? 1 : 0;
+      wallsAll = wallBands(inkAll, w, h, pxPerFt);
+    }
+    const A = toFt(a), B = toFt(b);
+    const horiz = Math.abs(A.y - B.y) < Math.abs(A.x - B.x);
+    const lo = horiz ? Math.min(A.x, B.x) : Math.min(A.y, B.y), hi = horiz ? Math.max(A.x, B.x) : Math.max(A.y, B.y);
+    const at = horiz ? (A.y + B.y) / 2 : (A.x + B.x) / 2;
+    const n = 12;
+    let walled = 0;
+    for (let j = 0; j < n; j++) {
+      const sAlong = lo + ((j + 0.5) / n) * (hi - lo);
+      // The wall-band run across the line here (within 6" of it), and how
+      // dark its lines are: walls are drawn in black, counters and fixtures
+      // in grey.
+      let run = 0, dark = 255, best = 0, bestDark = 255;
+      for (let d = -1; d <= 1 + 1e-9; d += res) {
+        const X = horiz ? sAlong : at + d, Y = horiz ? at + d : sAlong;
+        const xi = Math.round((X - ox) / res), yi = Math.round((Y - oy) / res);
+        const q = xi >= 0 && yi >= 0 && xi < w && yi < h ? yi * w + xi : -1;
+        if (q >= 0 && wallsAll[q]) { run += res; dark = Math.min(dark, gray[q]); continue; }
+        if (run > 0 && Math.abs(d - run / 2) <= 0.5 + run / 2 && run > best) { best = run; bestDark = dark; }
+        run = 0; dark = 255;
+      }
+      if (run > best) { best = run; bestDark = dark; }
+      if (best >= 3 / 12 && bestDark < WALL_BLACK) walled++;
+    }
+    return walled * 2 > n;
+  };
+  return list;
 }
 
 // ── Open walls ──────────────────────────────────────────────────────────────
@@ -1688,6 +1801,8 @@ export async function autoBoundaryFromUnderlay(args) {
 
 // A heavy single line up to this thick (about 3.5") is a wall drawn as a line.
 const SINGLE_LINE_WALL_FT = 0.3;
+// Wall lines are drawn darker than this (counters, fixtures and furniture are grey).
+const WALL_BLACK = 60;
 
 // One try at the building's outline from a click: flood the space round the
 // building (or the building itself) and trace its edge. withLines: also

@@ -44,3 +44,9 @@ test('rooms that are not thin, or do not line up, stay apart', () => {
   const off = mergeThinRectangles([R(0, 0, 12, 12), R(0, 12, 8, 14)], { col: 4, row: 4 });
   assert.equal(off.length, 2);
 });
+
+test('strips with a wall between them stay apart', () => {
+  // Two 3-deep strips, 0.4 apart (a wall), lined up end to end.
+  const out = mergeThinRectangles([R(0, 0, 6, 3), R(6.4, 0, 12, 3)], { col: 4, row: 4 }, (a) => a, { col: 0.5, row: 0.5 }, { col: 0.2, row: 0.2 });
+  assert.equal(out.length, 2);
+});

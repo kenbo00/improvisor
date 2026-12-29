@@ -646,7 +646,7 @@ export default function Takeoff() {
       });
       // Rooms come out as rectangles only: an L or odd shape is split into
       // rectangles, which are easy to stretch and Combine. Scraps (under
-      // 10 sq ft, or under 1'-6" wide) are left out.
+      // 10 sq ft, or under 2' wide, like a vanity nook) are left out.
       const cellSqFt = cellWidthFt * cellHeightFt;
       const usable = found
         .map((f) => f?.pts && { ...f, pts: fitAroundExisting(snapToWalls(f.pts, 1), floorId).pts })
@@ -659,7 +659,7 @@ export default function Takeoff() {
           .map((pts, i) => ({ ...f, pts, name: i === 0 ? f.name : '' })))
         .filter((f) => {
           const wFt = (f.pts[1].col - f.pts[0].col) * cellWidthFt, hFt = (f.pts[2].row - f.pts[1].row) * cellHeightFt;
-          return Math.min(wFt, hFt) >= 1.5;
+          return Math.min(wFt, hFt) >= 2;
         });
       // A strip under 3'-6" across (the floor along a counter, the counter
       // itself) lying along a whole side of the rectangle beside it is part
@@ -670,7 +670,10 @@ export default function Takeoff() {
         return { ...a, name: a.name || b.name, windows: wins };
       };
       const scanned = mergeThinRectangles(usable, { col: 3.5 / cellWidthFt, row: 3.5 / cellHeightFt }, joinPieces,
-        { col: 0.5 / cellWidthFt, row: 0.5 / cellHeightFt });
+        { col: 0.5 / cellWidthFt, row: 0.5 / cellHeightFt },
+        { col: 0.2 / cellWidthFt, row: 0.2 / cellHeightFt },
+        // Never across a wall (a counter line or no line at all is fine).
+        (a, b) => !found.wallAlong?.(a, b));
       if (!scanned.length) {
         toast({ title: 'No rooms found', description: 'Nothing room-shaped turned up inside the boundary. Click rooms one at a time with Auto Room instead.' });
         return;

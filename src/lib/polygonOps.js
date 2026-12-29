@@ -617,9 +617,11 @@ export function rectanglePieces(pts, minArea = 0) {
  * { col, row }) lies against another along the whole of a side, so the two
  * make one rectangle, they become one. items: [{ pts: 4 corners, … }];
  * join(a, b) gives what the merged item carries besides its corners (name,
- * windows). Corners within tol (grid units) count as lined up.
+ * windows). Ends within tol (grid units) count as lined up; the two must
+ * touch, within touch (grid units), and canJoin(a, b), given the shared
+ * edge's ends, must allow it (no wall along that edge).
  */
-export function mergeThinRectangles(items, maxThin, join = (a) => a, tol = { col: 0.05, row: 0.05 }) {
+export function mergeThinRectangles(items, maxThin, join = (a) => a, tol = { col: 0.05, row: 0.05 }, touch = tol, canJoin = null) {
   const box = (it) => {
     const cs = it.pts.map((p) => p.col), rs = it.pts.map((p) => p.row);
     return { c0: Math.min(...cs), c1: Math.max(...cs), r0: Math.min(...rs), r1: Math.max(...rs) };
@@ -635,9 +637,15 @@ export function mergeThinRectangles(items, maxThin, join = (a) => a, tol = { col
         const A = box(list[i]), B = box(list[j]);
         if (!thin(A)) continue;
         // Side by side (same top and bottom) or stacked (same left and right).
-        const sideBySide = near(A.r0, B.r0, tol.row) && near(A.r1, B.r1, tol.row) && (near(A.c1, B.c0, tol.col) || near(B.c1, A.c0, tol.col));
-        const stacked = near(A.c0, B.c0, tol.col) && near(A.c1, B.c1, tol.col) && (near(A.r1, B.r0, tol.row) || near(B.r1, A.r0, tol.row));
+        const sideBySide = near(A.r0, B.r0, tol.row) && near(A.r1, B.r1, tol.row) && (near(A.c1, B.c0, touch.col) || near(B.c1, A.c0, touch.col));
+        const stacked = near(A.c0, B.c0, tol.col) && near(A.c1, B.c1, tol.col) && (near(A.r1, B.r0, touch.row) || near(B.r1, A.r0, touch.row));
         if (!sideBySide && !stacked) continue;
+        if (canJoin) {
+          const edge = sideBySide
+            ? (() => { const c = near(A.c1, B.c0, touch.col) ? A.c1 : A.c0; return [{ col: c, row: Math.max(A.r0, B.r0) }, { col: c, row: Math.min(A.r1, B.r1) }]; })()
+            : (() => { const r = near(A.r1, B.r0, touch.row) ? A.r1 : A.r0; return [{ col: Math.max(A.c0, B.c0), row: r }, { col: Math.min(A.c1, B.c1), row: r }]; })();
+          if (!canJoin(edge[0], edge[1])) continue;
+        }
         // The bigger piece's lines win.
         const big = (B.c1 - B.c0) * (B.r1 - B.r0) >= (A.c1 - A.c0) * (A.r1 - A.r0) ? B : A;
         const c0 = sideBySide ? Math.min(A.c0, B.c0) : big.c0, c1 = sideBySide ? Math.max(A.c1, B.c1) : big.c1;
