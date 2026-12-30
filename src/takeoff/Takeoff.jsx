@@ -2879,7 +2879,9 @@ export default function Takeoff() {
       const r = await renderPlanFile(file, page);
       underlayFiles.current[floorId] = file;
       const prev = underlays[floorId];
-      const samePdf = prev && prev.name === file.name && prev.ptsPerPx && r.ptsPerPx;
+      // (A plan already on this floor whose scale was never set doesn't
+      // count: the scale set on another floor comes across instead.)
+      const samePdf = prev && prev.name === file.name && prev.ptsPerPx && r.ptsPerPx && (prev.calibrated || !scaleRef(floorId, file.name));
       let u;
       if (samePdf) {
         // Another page of the same PDF: keep position and carry the scale

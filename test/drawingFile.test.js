@@ -35,3 +35,11 @@ test('only PNG, JPEG or WebP plan pictures are loaded back', async () => {
   assert.deepEqual(Object.keys(r.underlays), ['f1']);
   assert.equal(r.underlays.f1.blob.type, 'image/png');
 });
+
+test('a plan keeps its scale through save and open (so a new floor can copy it)', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  const u = { image: png, name: 'set.pdf', page: 3, ptsPerPx: 0.5, ftPerPx: 0.036, xFt: 2, yFt: 3, calibrated: true };
+  const r = await parseDrawing(file({ rooms: [], underlays: { f1: u } }));
+  const { calibrated, ptsPerPx, ftPerPx, name } = r.underlays.f1;
+  assert.deepEqual({ calibrated, ptsPerPx, ftPerPx, name }, { calibrated: true, ptsPerPx: 0.5, ftPerPx: 0.036, name: 'set.pdf' });
+});
