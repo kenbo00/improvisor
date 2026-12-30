@@ -2674,13 +2674,14 @@ function findWindows({ ptsFt, outsideEdges, inkAll, w, h, ox, oy, res, text, thi
  * the stretch of it inside the box). Reads the plan up close (1/8" a pixel)
  * and returns { lo, hi } (feet along the wall: where the opening's ends are,
  * the wall's own darkness picked up again either side of it, or the box's
- * ends when that isn't clear), door (a door leaf standing off one end of it)
- * and side (+1 / -1: the side of the wall the leaf stands on).
+ * ends when that isn't clear), doorStyle ('single' or 'double' when door
+ * leaves and their swings are drawn, else null), side (+1 / -1: the side of
+ * the wall they swing to) and hinge (a single door's hinged end, feet along).
  */
 export async function measureOpeningInBox({ underlay, wall }) {
   const { horiz, at } = wall;
   const lo0 = wall.lo, hi0 = wall.hi, span = hi0 - lo0;
-  const out = { lo: lo0, hi: hi0, door: false, side: 0, found: false };
+  const out = { lo: lo0, hi: hi0, door: false, doorStyle: null, side: 0, hinge: null, found: false };
   if (!underlay?.src || span < 0.5) return out;
   // Along the wall: the box and 1'-6" more each side (the wall either side);
   // across it: the wall and room enough for a door leaf both sides.
@@ -2778,33 +2779,17 @@ export async function measureOpeningInBox({ underlay, wall }) {
       if (H - L >= 1.25) { out.lo = L; out.hi = H; out.found = true; }
     }
   }
-  // A door leaf: a line standing straight off the wall at one end of the
-  // opening, about the opening's width long, on either side.
+  // A door: a leaf standing straight off the wall at a jamb, as long as the
+  // door is wide, and its swing, a quarter circle from the leaf's tip back
+  // to the other jamb. A double door: two leaves half as long, one at each
+  // jamb, on the same side.
   const width = out.hi - out.lo;
-  // ... and its swing: a quarter circle from the leaf's tip back to the
-  // opening's other end (most of it inked).
-  const arcAt = (s, sgn) => {
-    const face = sgn > 0 ? bandB : bandA;
-    const other = s === out.lo ? out.hi : out.lo, dir = Math.sign(other - s);
-    let n = 0, hit = 0;
-    for (let a = 12; a <= 78; a += 6) {
-      const t = (a * Math.PI) / 180;
-      n++;
-      // The leaf (so the swing) can be a few inches off the opening's width.
-      let got = false;
-      for (let rr = width * 0.8; rr <= width * 1.15 && !got; rr += res) {
-        if (ink(s + dir * rr * Math.cos(t), face + sgn * rr * Math.sin(t))) got = true;
-      }
-      if (got) hit++;
-    }
-    return hit / n;
-  };
-  const leafAt = (s, sgn) => {
+  const leafAt = (s, sgn, len) => {
     const face = sgn > 0 ? bandB : bandA;
     let best = 0;
     for (let ds = -3 / 12; ds <= 3 / 12; ds += res) {
       let n = 0, hit = 0;
-      for (let d = 2 / 12; d <= width * 0.8; d += res) {
+      for (let d = 2 / 12; d <= len * 0.8; d += res) {
         n++;
         // The leaf may be drawn a pixel or two thick, or off by one.
         if (ink(s + ds, face + sgn * d) || ink(s + ds + res, face + sgn * d) || ink(s + ds - res, face + sgn * d)) hit++;
@@ -2813,17 +2798,39 @@ export async function measureOpeningInBox({ underlay, wall }) {
     }
     return best;
   };
-  if (width >= 1.25) {
-    let bestV = 0;
-    for (const sgn of [1, -1]) for (const s of [out.lo, out.hi]) {
-      // Leaf and swing both.
-      const v = Math.min(leafAt(s, sgn), arcAt(s, sgn));
-      if (v > bestV) { bestV = v; out.side = sgn; }
+  const arcAt = (s, sgn, len, dir) => {
+    const face = sgn > 0 ? bandB : bandA;
+    let n = 0, hit = 0;
+    for (let a = 12; a <= 78; a += 6) {
+      const t = (a * Math.PI) / 180;
+      n++;
+      // The leaf (so the swing) can be a few inches off the opening's width.
+      let got = false;
+      for (let rr = len * 0.8; rr <= len * 1.15 && !got; rr += res) {
+        if (ink(s + dir * rr * Math.cos(t), face + sgn * rr * Math.sin(t))) got = true;
+      }
+      if (got) hit++;
     }
-    // Both drawn all the way (a dimension's extension lines or a counter
-    // edge make part of one, not both whole).
-    out.door = bestV >= 0.9;
-    if (!out.door) out.side = 0;
+    return hit / n;
+  };
+  if (width >= 1.25) {
+    // Leaf and swing both drawn all the way (a dimension's extension lines
+    // or a counter edge make part of one, not both whole).
+    let single = 0, double = 0, dSide = 0;
+    for (const sgn of [1, -1]) {
+      for (const s of [out.lo, out.hi]) {
+        const dir = s === out.lo ? 1 : -1;
+        const v = Math.min(leafAt(s, sgn, width), arcAt(s, sgn, width, dir));
+        if (v > single) { single = v; out.side = sgn; out.hinge = s; }
+      }
+      const half = width / 2;
+      const v2 = Math.min(leafAt(out.lo, sgn, half), arcAt(out.lo, sgn, half, 1), leafAt(out.hi, sgn, half), arcAt(out.hi, sgn, half, -1));
+      if (v2 > double) { double = v2; dSide = sgn; }
+    }
+    if (single >= 0.9) out.doorStyle = 'single';
+    else if (double >= 0.9) { out.doorStyle = 'double'; out.side = dSide; out.hinge = null; }
+    out.door = !!out.doorStyle;
+    if (!out.door) { out.side = 0; out.hinge = null; }
   }
   return out;
 }
