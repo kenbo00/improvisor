@@ -117,7 +117,7 @@ const HELP = {
     ['DXF', 'Saves the rooms (named), windows and doors on their own layers, sized for Wrightsoft or AutoCAD. Inner boundaries not yet scanned are left out.'],
   ],
   measure: [
-    ['Dimension', 'Press, drag and release for each outside wall, end to end around the house. Hold Shift to keep it straight. Ends snap to other dimensions and to room corners.'],
+    ['Dimension', 'Click a wall near one end of what you want measured, then a wall near the other end (click the same wall near each end for that wall\'s length). The dimension measures between those corners, across or up and down, and goes 2 grids outside the house on that side. Drag it to slide it in or out (a horizontal one moves up and down, a vertical one side to side); its ends stay on the corners.'],
     ['Free dimension (toolbar)', 'The slanted dimension button next to Select: press, drag and release to draw one dimension, at any angle. Hold Shift to keep it horizontal or vertical. Ends snap to other dimensions and to room corners, so you can lay them end to end around a house.'],
     ['Angle', 'Click a line (a wall, a dimension or a traced boundary), then the line it meets. Move into the corner you want measured; the arc follows the pointer and shows the angle. Click to place it. Select it to delete it. Esc starts over.'],
     ['Dimensions → Room', 'Turns a closed loop of free dimensions into a room and removes those dimensions. To pick which ones, drag a box around them with Select (in an empty area); otherwise the loop on this floor is used.'],
@@ -340,8 +340,8 @@ export default function ToolCard(p) {
     case 'measure':
       body = (
         <Grid>
-          <Tile icon={DimensionIcon} label="Dimension" active={mode === 'boundary-dimension'} onClick={() => pickMode('boundary-dimension')}
-            title="Press, drag and release for each outside wall, end to end around the house (Shift keeps it straight)." />
+          <Tile icon={DimensionIcon} label="Dimension" active={mode === 'dimension'} onClick={() => pickMode('dimension')}
+            title="Click a wall at one end of what you're measuring, then a wall at the other end: the dimension goes outside the house. Drag it in or out." />
           <Tile icon={DimsToRoomIcon} label="Dimensions → Room" disabled={!canConvertBoundary} onClick={onConvertBoundaryToRoom}
             title="Turn a closed loop of dimensions into a room (the dimensions are removed)" />
           <Tile icon={AngleIcon} label="Angle" active={mode === 'angle-measure'} onClick={() => pickMode('angle-measure')}

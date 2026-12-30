@@ -1072,14 +1072,16 @@ export default function DrawCanvas({
     e.stopPropagation();
     // Keep the browser from starting its own drag, which cancels ours after
     // the first move (the dimension looked locked in place).
-    if (mode === 'select') e.preventDefault();
+    const canDrag = mode === 'select' || mode === 'dimension';
+    if (canDrag) e.preventDefault();
     onSelectDimension?.(d.id);
     // Prevent the SVG click handler (which fires after pointer-up) from
     // clearing the selection we just made.
     justSelectedDim.current = true;
-    // Only initiate a drag in Select mode; in other modes the click just
-    // selects the dimension so it can be deleted without switching tools.
-    if (mode !== 'select') return;
+    // Drag in Select, and with the Dimension tool (to slide the one just
+    // placed); in other modes the click just selects the dimension so it can
+    // be deleted without switching tools.
+    if (!canDrag) return;
     try { svgRef.current.setPointerCapture(e.pointerId); } catch { /* non-real pointer */ }
     const { col, row } = toGridFloat(e);
     setDimDrag({ id: d.id, grabCol: col, grabRow: row, orig: { x1: d.x1, y1: d.y1, x2: d.x2, y2: d.y2 } });
@@ -1866,6 +1868,8 @@ export default function DrawCanvas({
   const wallSegs = [];
   rooms.forEach((room) => {
     if (floorVisibleMap && floorVisibleMap[room.floorId] === false) return;
+    // Inner boundaries (scan guides) aren't walls.
+    if (room.guide) return;
     if (Array.isArray(room.polyPts) && room.polyPts.length >= 3) {
       room.polyPts.forEach((p, i) => {
         const q = room.polyPts[(i + 1) % room.polyPts.length];
@@ -1923,13 +1927,20 @@ export default function DrawCanvas({
       { roomId: dimFirstPt.roomId, vertexIdx: dimFirstPt.vertexIdx },
       { roomId: pt.roomId, vertexIdx: pt.vertexIdx },
     ];
-    // Bounding box of the rooms the two endpoints belong to, so the dimension
-    // can sit 2 grids outside the room (left/top, falling back to right/bottom).
+    // The whole house's extent on that floor (its outside boundary and every
+    // room), so the dimension sits 2 grids outside the house on the side
+    // being measured. It slides in and out from there (drag it in Select).
     const rs = [dimFirstPt.roomId, pt.roomId].map((id) => rooms.find((r) => r.id === id)).filter(Boolean);
-    const minCol = Math.min(...rs.map((r) => r.col));
-    const maxCol = Math.max(...rs.map((r) => r.col + r.w));
-    const minRow = Math.min(...rs.map((r) => r.row));
-    const maxRow = Math.max(...rs.map((r) => r.row + r.h));
+    const floorId = rs[0]?.floorId;
+    const extent = [
+      ...(floorBoundaries?.[floorId] || []).flat(),
+      ...rooms.filter((r) => r.floorId === floorId && !r.guide && r.visible !== false).flatMap((r) => getOutlinePoints(r) || []),
+    ];
+    if (!extent.length) rs.forEach((r) => extent.push({ col: r.col, row: r.row }, { col: r.col + r.w, row: r.row + r.h }));
+    const minCol = Math.min(...extent.map((q) => q.col));
+    const maxCol = Math.max(...extent.map((q) => q.col));
+    const minRow = Math.min(...extent.map((q) => q.row));
+    const maxRow = Math.max(...extent.map((q) => q.row));
     if (Math.abs(dCol) > Math.abs(dRow)) {
       // Horizontal dimension spanning the two endpoints' columns. Place it on
       // the side being dimensioned: above if the endpoints are near the top
