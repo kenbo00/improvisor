@@ -2891,8 +2891,11 @@ export default function Takeoff() {
     return set.find(({ u }) => u.name === name) || set[0] || null;
   };
   // Load a plan image or PDF page as the active floor's underlay.
-  const loadUnderlayFile = async (file, page = 1) => {
-    const floorId = activeFloorId;
+  // opts.floorId: load onto that floor (default the one being worked on);
+  // opts.quiet: no messages and no Scale tool (pages loaded for other floors).
+  const loadUnderlayFile = async (file, page = 1, opts = {}) => {
+    const floorId = opts.floorId || activeFloorId;
+    const quiet = !!opts.quiet;
     setUnderlayBusy(true);
     setUnderlayError(null);
     try {
@@ -2921,7 +2924,7 @@ export default function Takeoff() {
         };
         if (ref.u.name === file.name && Number.isFinite(ref.u.xFt) && Number.isFinite(ref.u.yFt)) { u.xFt = ref.u.xFt; u.yFt = ref.u.yFt; } else u = centerPlan(u, floorId) || u;
         growGridToFit(u);
-        toast({ title: 'Plan loaded at the same scale', description: `Scale copied from ${ref.floorName}. Next: line it up with Align (step 1), then set the outline.` });
+        if (!quiet) toast({ title: 'Plan loaded at the same scale', description: `Scale copied from ${ref.floorName}. Next: line it up with Align (step 1), then set the outline.` });
       } else {
         u = {
           ...r, name: file.name, opacity: 0.5, visible: true, calibrated: false,
@@ -2934,7 +2937,7 @@ export default function Takeoff() {
       }
       setFloorUnderlay(floorId, u);
       setPlanLog((prev) => ({ ...prev, [floorId]: { name: file.name, page: r.pageCount > 1 ? page : null } }));
-      if (!u.calibrated) {
+      if (!u.calibrated && !quiet) {
         toast({
           title: 'Plan loaded',
           description: floors.length > 1 && r.ptsPerPx
@@ -2991,6 +2994,23 @@ export default function Takeoff() {
     closePagePicker();
     if (file) loadUnderlayFile(file, page);
   };
+  // Pages picked for several floors at once ({ floorId: page }): each floor
+  // gets its page; the floor being worked on (or the first picked) loads last
+  // and opens for its scale. Set the scale on one and the others take it.
+  const choosePagesForFloors = async (map) => {
+    const file = pagePicker?.file;
+    closePagePicker();
+    if (!file) return;
+    const picked = floors.filter((f) => map[f.id]);
+    if (!picked.length) return;
+    const main = picked.find((f) => f.id === activeFloorId) || picked[0];
+    if (main.id !== activeFloorId) setActiveFloorId(main.id);
+    for (const f of picked) if (f.id !== main.id) await loadUnderlayFile(file, map[f.id], { floorId: f.id, quiet: true });
+    await loadUnderlayFile(file, map[main.id], { floorId: main.id });
+    if (picked.length > 1) {
+      toast({ title: `Pages loaded on ${picked.length} floors`, description: `Set the scale on ${main.name || 'this floor'}; the other floors' sheets take it. Then line each floor up with Align.` });
+    }
+  };
   // Reopen the page picker for the active floor's PDF.
   const changeUnderlayPage = () => {
     const file = underlayFiles.current[activeFloorId];
@@ -3032,12 +3052,42 @@ export default function Takeoff() {
     if (!centred) growGridToFit(u);
     setCalPending(null);
     setMode('select');
-    nextAfterScale();
+    nextAfterScale(shareScale(u));
+  };
+  // The scale just set on this floor's PDF sheet goes to the other floors'
+  // PDF sheets whose scale isn't set yet (the same feet per point of the
+  // sheet, and the same up-and-down stretch). Sheets of the same PDF also
+  // start where this one sits, ready for Align.
+  const shareScale = (src) => {
+    if (!src?.ptsPerPx || !src.ftPerPx) return 0;
+    const ftPerPt = src.ftPerPx / src.ptsPerPx;
+    const next = {};
+    for (const [fid, u] of Object.entries(underlays)) {
+      if (fid === activeFloorId || !u?.src || !u.ptsPerPx || u.calibrated) continue;
+      next[fid] = {
+        ...u, ftPerPx: ftPerPt * u.ptsPerPx, yScale: src.yScale || 1, calibrated: true,
+        ...(u.name === src.name ? { xFt: src.xFt, yFt: src.yFt } : {}),
+      };
+    }
+    const ids = Object.keys(next);
+    if (!ids.length) return 0;
+    setUnderlays((prev) => {
+      const n = { ...prev };
+      for (const fid of ids) if (n[fid] && !n[fid].calibrated) n[fid] = { ...next[fid], src: n[fid].src };
+      return n;
+    });
+    ids.forEach((fid) => growGridToFit(next[fid]));
+    return ids.length;
   };
   // Scale set: stay in Plan (Up & down and Align are there too); Next goes
   // on to the outline.
-  const nextAfterScale = () => {
-    toast({ title: 'Scale set', description: 'Line the sheet up with Align if needed, then Next: Outline.' });
+  const nextAfterScale = (shared = 0) => {
+    toast({
+      title: 'Scale set',
+      description: shared
+        ? `Also set on ${shared === 1 ? '1 other floor\u2019s sheet' : `${shared} other floors\u2019 sheets`}. Line each floor up with Align, then Next: Outline.`
+        : 'Line the sheet up with Align if needed, then Next: Outline.',
+    });
   };
   // Scale the plan from a paper scale (e.g. 1/4" = 1') instead of a measured line.
   const applyUnderlayPaperScale = (sc) => {
@@ -3047,7 +3097,7 @@ export default function Takeoff() {
     if (centred) u = centred;
     setFloorUnderlay(activeFloorId, u);
     if (!centred) growGridToFit(u);
-    nextAfterScale();
+    nextAfterScale(shareScale(u));
   };
   // Move the active floor's plan to a new position (feet).
   const moveUnderlay = (xFt, yFt) => {
@@ -3921,6 +3971,9 @@ export default function Takeoff() {
         loading={!!pagePicker?.loading}
         currentPage={activeUnderlay && pagePicker && activeUnderlay.name === pagePicker.file?.name ? activeUnderlay.page : null}
         onPick={choosePage}
+        floors={floors}
+        activeFloorId={activeFloorId}
+        onPickFloors={choosePagesForFloors}
         onCancel={closePagePicker}
       />
       <SimpleModal open={askRemoveBoundary} onClose={() => setAskRemoveBoundary(false)} className="max-w-md">
