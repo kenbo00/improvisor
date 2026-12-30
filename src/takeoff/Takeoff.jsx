@@ -1569,7 +1569,10 @@ export default function Takeoff() {
   const setOpeningSwing = (id, swing) => {
     commit();
     const ids = new Set(openingGroup(openings.find((o) => o.id === id)));
-    setOpenings((prev) => prev.map((o) => (ids.has(o.id) ? { ...o, swing } : o)));
+    // A slider, garage door or wall opening has no swing: picking one makes
+    // it a swinging (single) door, same size.
+    const noSwing = new Set(['sliding', 'garage', 'opening']);
+    setOpenings((prev) => prev.map((o) => (ids.has(o.id) ? { ...o, swing, ...(noSwing.has(o.doorType) ? { doorType: 'single' } : {}) } : o)));
     setOpeningContextMenu(null);
   };
 

@@ -120,7 +120,8 @@ export default function OpeningEditDialog({ open, opening, onClose, onSave, onDe
                     key={s.id}
                     type="button"
                     variant={swing === s.id ? 'default' : 'outline'}
-                    onClick={() => setSwing(s.id)}
+                    // (A slider, garage door or opening has no swing: picking one makes it a single door.)
+                    onClick={() => { setSwing(s.id); if (['sliding', 'garage', 'opening'].includes(doorType)) setDoorType('single'); }}
                   >
                     {s.label}
                   </Button>
