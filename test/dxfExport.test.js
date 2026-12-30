@@ -98,3 +98,10 @@ test('windows are blue with long end ticks', () => {
   assert.equal(ticks.length, 2);
   assert.match(text, /LAYER\r\n2\r\nWINDOWS\r\n70\r\n0\r\n62\r\n5\r\n/);
 });
+
+test('doors get the same long end ticks as windows', () => {
+  const rooms = [room('A', 0, 0, 10, 10)];
+  const openings = [{ id: 'd1', type: 'door', doorType: 'single', roomId: 'A', wallIdx: 0, t: 0.5, width: 36, height: 80 }];
+  const dl = lines(buildFloorDxf({ rooms, openings, floorId: 'f1' }).text).filter((l) => l.layer === 'DOORS');
+  assert.equal(dl.filter((l) => Math.abs(Math.hypot(l.x2 - l.x1, l.y2 - l.y1) - 16) < 0.01).length, 2);
+});
