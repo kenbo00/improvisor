@@ -5,6 +5,7 @@
 // Geometry is kept in FEET so it is independent of the grid's cell size:
 //   xFt, yFt   – where the image's top-left corner sits on the canvas
 //   ftPerPx    – real-world feet per rendered image pixel (set by calibration)
+//   yScale     – extra stretch up and down (1 = even), for a scanned sheet
 //
 // PDF pages are rendered with pdf.js, bundled with the app and loaded the
 // first time a PDF is opened (works offline; no CDN).
@@ -196,7 +197,7 @@ export function initialPlacement({ widthPx }, gridWidthFt) {
 }
 
 /** Canvas feet → image pixel. */
-export const ftToPx = (u, x, y) => ({ px: (x - u.xFt) / u.ftPerPx, py: (y - u.yFt) / u.ftPerPx });
+export const ftToPx = (u, x, y) => ({ px: (x - u.xFt) / u.ftPerPx, py: (y - u.yFt) / (u.ftPerPx * (u.yScale || 1)) });
 
 /**
  * Two-point calibration. a and b are canvas points in feet that the user
@@ -206,14 +207,16 @@ export const ftToPx = (u, x, y) => ({ px: (x - u.xFt) / u.ftPerPx, py: (y - u.yF
 export function calibrateUnderlay(u, a, b, realFt) {
   const pa = ftToPx(u, a.x, a.y);
   const pb = ftToPx(u, b.x, b.y);
-  const dPx = Math.hypot(pb.px - pa.px, pb.py - pa.py);
+  // (A sheet stretched up and down keeps its stretch.)
+  const ys = u.yScale || 1;
+  const dPx = Math.hypot(pb.px - pa.px, (pb.py - pa.py) * ys);
   if (!(dPx > 0) || !(realFt > 0)) return u;
   const ftPerPx = realFt / dPx;
   return {
     ...u,
     ftPerPx,
     xFt: a.x - pa.px * ftPerPx,
-    yFt: a.y - pa.py * ftPerPx,
+    yFt: a.y - pa.py * ftPerPx * ys,
     calibrated: true,
   };
 }
@@ -226,7 +229,7 @@ export function calibrateUnderlay(u, a, b, realFt) {
 export function applyPaperScale(u, inchesOnPaper, feetReal) {
   if (!u?.ptsPerPx || !(inchesOnPaper > 0) || !(feetReal > 0)) return u;
   const inchesPerPx = u.ptsPerPx / 72;
-  return { ...u, ftPerPx: inchesPerPx * (feetReal / inchesOnPaper), calibrated: true };
+  return { ...u, ftPerPx: inchesPerPx * (feetReal / inchesOnPaper), yScale: 1, calibrated: true };
 }
 
 // Common architectural scales: inches on paper per foot in reality.
@@ -245,7 +248,7 @@ export const maxGridCells = (cellFt) => Math.min(1000, Math.max(400, Math.ceil(2
 
 export function gridToFit(u, cellWidthFt, cellHeightFt) {
   const rightFt = u.xFt + u.widthPx * u.ftPerPx + 2;
-  const bottomFt = u.yFt + u.heightPx * u.ftPerPx + 2;
+  const bottomFt = u.yFt + u.heightPx * u.ftPerPx * (u.yScale || 1) + 2;
   return {
     cols: Math.ceil(rightFt / cellWidthFt),
     rows: Math.ceil(bottomFt / cellHeightFt),

@@ -1249,6 +1249,10 @@ const loadImage = (src) => new Promise((resolve, reject) => {
 
 // The finest a PDF is drawn for reading: about 0.43" per pixel.
 const VECTOR_FT_PER_PX = 0.036;
+// Feet per picture pixel up and down: a scanned sheet can be stretched a
+// little more one way than the other, so the plan keeps a vertical stretch
+// (yScale, 1 when even).
+const ftPerPxY = (u) => u.ftPerPx * (u.yScale || 1);
 // Feet per pixel to read the plan at.
 const readFtPerPx = (u) => (u?.pdf ? Math.min(u.ftPerPx, VECTOR_FT_PER_PX) : u.ftPerPx);
 const pdfDocs = new WeakMap(); // file -> Promise of the open PDF
@@ -1257,6 +1261,15 @@ const pdfDocs = new WeakMap(); // file -> Promise of the open PDF
  * (ox, oy) feet and res feet per pixel.
  */
 async function drawPlan(ctx, u, ox, oy, res) {
+  const ys = u.yScale || 1;
+  if (ys !== 1) {
+    // Drawn as if even, stretched up and down about the plan's top edge.
+    const top = (u.yFt - oy) / res;
+    ctx.save();
+    ctx.translate(0, top); ctx.scale(1, ys); ctx.translate(0, -top);
+    try { await drawPlan(ctx, { ...u, yScale: 1 }, ox, oy, res); } finally { ctx.restore(); }
+    return;
+  }
   if (u.pdf?.file && u.pdf.open && u.pdf.ptsPerPx) {
     try {
       let doc = pdfDocs.get(u.pdf.file);
@@ -1309,7 +1322,7 @@ function nearOrInPoly(pt, poly, tol) {
 // The boundary with each loose polygon swapped for the building's outline
 // (see above). Cached per plan, placement and boundary.
 async function tightenBoundary(boundary, underlay, grid, text) {
-  const key = [underlay.src, underlay.ftPerPx, underlay.xFt, underlay.yFt, grid.cellWidthFt, grid.cellHeightFt, JSON.stringify(boundary)].join('|');
+  const key = [underlay.src, underlay.ftPerPx, underlay.yScale || 1, underlay.xFt, underlay.yFt, grid.cellWidthFt, grid.cellHeightFt, JSON.stringify(boundary)].join('|');
   if (tightCache.has(key)) return tightCache.get(key);
   const out = [];
   for (const poly of boundary) {
@@ -1341,7 +1354,7 @@ const styleCache = new Map();
 // Whether the plan is drawn with thin inside walls (as load programs draw
 // them) rather than an architect's double lines; cached like the boundary.
 async function planStyle(boundary, underlay, grid, text) {
-  const key = [underlay.src, underlay.ftPerPx, underlay.xFt, underlay.yFt, grid.cellWidthFt, grid.cellHeightFt, JSON.stringify(boundary)].join('|');
+  const key = [underlay.src, underlay.ftPerPx, underlay.yScale || 1, underlay.xFt, underlay.yFt, grid.cellWidthFt, grid.cellHeightFt, JSON.stringify(boundary)].join('|');
   if (styleCache.has(key)) return styleCache.get(key);
   let v = null;
   try { v = !!(await autoRoomsFromUnderlay({ underlay, boundary, grid, text, styleOnly: true }))?.thinWalls; } catch { v = null; }
@@ -1407,12 +1420,12 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
     const raw = ctx.getImageData(0, 0, w, h).data;
     const dark = (x, y) => x >= 0 && y >= 0 && x < w && y < h && lum(raw, y * w + x) < 160;
     ctx.fillStyle = '#fff';
-    const f = underlay.ftPerPx / res, pad = 1.5;
+    const f = underlay.ftPerPx / res, fY = ftPerPxY(underlay) / res, pad = 1.5;
     for (const t of text) {
       if (!t.box) continue;
       const [x0, y0, x1, y1] = t.box;
-      const X = (underlay.xFt - ox) / res + x0 * f, Y = (underlay.yFt - oy) / res + y0 * f;
-      const W = (x1 - x0) * f, H = (y1 - y0) * f;
+      const X = (underlay.xFt - ox) / res + x0 * f, Y = (underlay.yFt - oy) / res + y0 * fY;
+      const W = (x1 - x0) * f, H = (y1 - y0) * fY;
       ctx.fillRect(X - pad, Y - pad, W + 2 * pad, H + 2 * pad);
       const bx0 = Math.floor(X - pad), by0 = Math.floor(Y - pad), bx1 = Math.ceil(X + W + pad), by1 = Math.ceil(Y + H + pad);
       const out = 3;
@@ -1491,7 +1504,7 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
   // Names: PDF text that lands in each room.
   const byRoom = new Map();
   for (const t of text) {
-    const fx = underlay.xFt + t.x * underlay.ftPerPx, fy = underlay.yFt + t.y * underlay.ftPerPx;
+    const fx = underlay.xFt + t.x * underlay.ftPerPx, fy = underlay.yFt + t.y * ftPerPxY(underlay);
     const L = result.labelAt((fx - ox) / res, (fy - oy) / res);
     if (!L) continue;
     if (!byRoom.has(L)) byRoom.set(L, []);
@@ -1525,7 +1538,7 @@ export async function autoRoomsFromUnderlay({ underlay, boundary, existing = [],
     }
     return findWallOpenings({ ptsFt, existingFt, wallsAll, inkAll, w, h, ox, oy, res, thinWalls: !!result.thinWalls });
   };
-  const textFt = text.map((t) => ({ str: t.str, x: underlay.xFt + t.x * underlay.ftPerPx, y: underlay.yFt + t.y * underlay.ftPerPx }));
+  const textFt = text.map((t) => ({ str: t.str, x: underlay.xFt + t.x * underlay.ftPerPx, y: underlay.yFt + t.y * ftPerPxY(underlay) }));
   const atGrid = (wi) => ({ ...wi, at: { col: wi.x / cwFt, row: wi.y / chFt } });
   // The break in the wall under point P (ft) along the room's nearest side:
   // { x, y (its middle, on the side), widthIn } or null.
@@ -2036,7 +2049,7 @@ const WALL_BLACK = 60;
 async function boundaryFrom({ underlay, grid, point, text = [] }, withLines, clearFt = null) {
   const { cellWidthFt: cwFt, cellHeightFt: chFt } = grid;
   const stepFt = 0.5;
-  const sheetW = underlay.widthPx * underlay.ftPerPx, sheetH = underlay.heightPx * underlay.ftPerPx;
+  const sheetW = underlay.widthPx * underlay.ftPerPx, sheetH = underlay.heightPx * ftPerPxY(underlay);
   const M = 3;
   const ox = Math.floor((underlay.xFt - M) / stepFt) * stepFt;
   const oy = Math.floor((underlay.yFt - M) / stepFt) * stepFt;
@@ -2065,11 +2078,11 @@ async function boundaryFrom({ underlay, grid, point, text = [] }, withLines, cle
   }
   if (text.length) {
     ctx.fillStyle = '#fff';
-    const f = underlay.ftPerPx / res, pad = 1.5;
+    const f = underlay.ftPerPx / res, fY = ftPerPxY(underlay) / res, pad = 1.5;
     for (const t of text) {
       if (!t.box) continue;
       const [x0, y0, x1, y1] = t.box;
-      ctx.fillRect((underlay.xFt - ox) / res + x0 * f - pad, (underlay.yFt - oy) / res + y0 * f - pad, (x1 - x0) * f + 2 * pad, (y1 - y0) * f + 2 * pad);
+      ctx.fillRect((underlay.xFt - ox) / res + x0 * f - pad, (underlay.yFt - oy) / res + y0 * fY - pad, (x1 - x0) * f + 2 * pad, (y1 - y0) * fY + 2 * pad);
     }
   }
   const rgba = ctx.getImageData(0, 0, w, h).data;

@@ -255,6 +255,9 @@ export default function Takeoff() {
   const [underlayError, setUnderlayError] = useState(null);
   const [autoBusy, setAutoBusy] = useState(false);
   const [calPending, setCalPending] = useState(null);
+  // What Scale measures: 'x' sets the sheet's scale (both ways); 'y' only
+  // stretches it up and down (for a scanned sheet not quite even).
+  const calAxisRef = useRef('x');
   // Page picker for multi-page PDFs: { file, pages, pageCount, loading }.
   const [pagePicker, setPagePicker] = useState(null);
   const pickerToken = useRef(0);
@@ -742,7 +745,7 @@ export default function Takeoff() {
         // on its walls.
         // (Windows and doors come afterwards, with Auto Openings.)
         const gWins = [];
-        const items = text.map((t) => ({ ...t, size: t.size * u.ftPerPx, x: u.xFt + t.x * u.ftPerPx, y: u.yFt + t.y * u.ftPerPx }));
+        const items = text.map((t) => ({ ...t, size: t.size * u.ftPerPx, x: u.xFt + t.x * u.ftPerPx, y: u.yFt + t.y * u.ftPerPx * (u.yScale || 1) }));
         for (const g of gPts) {
           const name = pickRoomName(items.filter((t) => pointInPoly(t.x / cellWidthFt, t.y / cellHeightFt, g.pts)));
           let label = name || `Room ${roomsNow.filter((r) => !r.guide).length + 1}`;
@@ -2809,7 +2812,7 @@ export default function Takeoff() {
       box = { c0: Math.min(...cs), c1: Math.max(...cs), r0: Math.min(...rs), r1: Math.max(...rs) };
     } else {
       const u = underlays[activeFloorId];
-      if (u?.src) box = { c0: u.xFt / cellWidthFt, c1: (u.xFt + u.widthPx * u.ftPerPx) / cellWidthFt, r0: u.yFt / cellHeightFt, r1: (u.yFt + u.heightPx * u.ftPerPx) / cellHeightFt };
+      if (u?.src) box = { c0: u.xFt / cellWidthFt, c1: (u.xFt + u.widthPx * u.ftPerPx) / cellWidthFt, r0: u.yFt / cellHeightFt, r1: (u.yFt + u.heightPx * u.ftPerPx * (u.yScale || 1)) / cellHeightFt };
     }
     const svg = document.querySelector('svg[data-cc-canvas]');
     const el = svg?.parentElement;
@@ -2842,7 +2845,7 @@ export default function Takeoff() {
   // floor has no rooms or boundary yet, so nothing drawn loses its place.
   const centerPlan = (u, floorId = activeFloorId) => {
     if (rooms.some((r) => r.floorId === floorId) || floorBoundaries[floorId]?.length) return null;
-    const w = u.widthPx * u.ftPerPx, h = u.heightPx * u.ftPerPx;
+    const w = u.widthPx * u.ftPerPx, h = u.heightPx * u.ftPerPx * (u.yScale || 1);
     const cols = Math.min(maxGridCells(cellWidthFt), Math.max(DEFAULT_GRID, Math.ceil((w + 8) / cellWidthFt)));
     const rows = Math.min(maxGridCells(cellHeightFt), Math.max(DEFAULT_GRID, Math.ceil((h + 8) / cellHeightFt)));
     if (cols !== gridCols) {
@@ -2873,15 +2876,15 @@ export default function Takeoff() {
     const pick = (fid) => { const u = underlays[fid]; return u?.calibrated && u.ptsPerPx && u.ftPerPx ? { fid, u } : null; };
     const got = pdfScale?.fid ? pick(pdfScale.fid) : (pdfScale ? null : (pick(activeFloorId) || floors.map((f) => pick(f.id)).find(Boolean)));
     if (!got) return;
-    const next = { fid: got.fid, ftPerPt: got.u.ftPerPx / got.u.ptsPerPx, name: got.u.name || '', xFt: got.u.xFt, yFt: got.u.yFt, floorName: floors.find((f) => f.id === got.fid)?.name || '' };
-    setPdfScale((prev) => (prev && ['fid', 'ftPerPt', 'name', 'xFt', 'yFt', 'floorName'].every((k) => prev[k] === next[k]) ? prev : next));
+    const next = { fid: got.fid, ftPerPt: got.u.ftPerPx / got.u.ptsPerPx, yScale: got.u.yScale || 1, name: got.u.name || '', xFt: got.u.xFt, yFt: got.u.yFt, floorName: floors.find((f) => f.id === got.fid)?.name || '' };
+    setPdfScale((prev) => (prev && ['fid', 'ftPerPt', 'yScale', 'name', 'xFt', 'yFt', 'floorName'].every((k) => prev[k] === next[k]) ? prev : next));
   }, [underlays, activeFloorId, floors]); // eslint-disable-line react-hooks/exhaustive-deps
   // The scale to copy onto a new floor's PDF page: the job's PDF scale (the
   // first one set); failing that, another floor's PDF whose scale is set,
   // the same PDF first.
   const scaleRef = (floorId, name) => {
     if (pdfScale?.ftPerPt > 0 && pdfScale.fid !== floorId) {
-      return { floorName: pdfScale.floorName || 'the other floor', u: { ftPerPx: pdfScale.ftPerPt, ptsPerPx: 1, name: pdfScale.name, xFt: pdfScale.xFt, yFt: pdfScale.yFt } };
+      return { floorName: pdfScale.floorName || 'the other floor', u: { ftPerPx: pdfScale.ftPerPt, ptsPerPx: 1, yScale: pdfScale.yScale || 1, name: pdfScale.name, xFt: pdfScale.xFt, yFt: pdfScale.yFt } };
     }
     const set = floors.filter((f) => f.id !== floorId).map((f) => ({ floorName: f.name || 'the other floor', u: underlays[f.id] }))
       .filter(({ u }) => u?.calibrated && u.ptsPerPx && u.ftPerPx);
@@ -2914,6 +2917,7 @@ export default function Takeoff() {
           ...r, name: file.name, opacity: 0.5, visible: true, calibrated: true,
           ...initialPlacement(r, gridCols * cellWidthFt),
           ftPerPx: ref.u.ftPerPx * (r.ptsPerPx / ref.u.ptsPerPx),
+          yScale: ref.u.yScale || 1,
         };
         if (ref.u.name === file.name && Number.isFinite(ref.u.xFt) && Number.isFinite(ref.u.yFt)) { u.xFt = ref.u.xFt; u.yFt = ref.u.yFt; } else u = centerPlan(u, floorId) || u;
         growGridToFit(u);
@@ -2937,6 +2941,7 @@ export default function Takeoff() {
             ? 'No other floor has a PDF scale to copy yet. Set the scale here once (click both ends of a known dimension); floors added after take it.'
             : 'Next: set the scale. Click both ends of a known dimension on the plan.',
         });
+        calAxisRef.current = 'x';
         setMode('calibrate');
       }
     } catch (err) {
@@ -2994,12 +2999,32 @@ export default function Takeoff() {
   // Set Scale: the two points were picked; ask for the real distance between them.
   const onCalibratePoints = (a, b) => {
     if (!activeUnderlay) { setMode('select'); return; }
-    setCalPending({ a, b, measuredFt: Math.hypot(b.x - a.x, b.y - a.y) });
+    const axis = calAxisRef.current;
+    if (axis === 'y' && Math.abs(b.y - a.y) < Math.abs(b.x - a.x) * 2) {
+      toast({ title: 'Measure an up-and-down dimension', description: 'For the up-and-down scale, click both ends of a long vertical dimension on the sheet.' });
+      return;
+    }
+    setCalPending({ a, b, axis, measuredFt: axis === 'y' ? Math.abs(b.y - a.y) : Math.hypot(b.x - a.x, b.y - a.y) });
   };
   // Scale the plan so the measured line equals the distance entered, re-centre
   // it, and move on to the Boundary tools.
   const applyCalibration = (realFt) => {
-    const { a, b } = calPending;
+    const { a, b, axis } = calPending;
+    if (axis === 'y') {
+      // Only the up-and-down stretch changes, about the first point clicked.
+      const u0 = activeUnderlay;
+      const ys0 = u0.yScale || 1, dy = Math.abs(b.y - a.y);
+      const ys = ys0 * (realFt / dy);
+      if (!(dy > 0) || !(ys > 0.8 && ys < 1.25)) {
+        toast({ title: 'That\u2019s more than a small stretch', description: 'The up-and-down scale fixes a sheet that\u2019s a percent or two off. Check the dimension and its length, or set the scale again first.' });
+        setCalPending(null); setMode('select');
+        return;
+      }
+      setFloorUnderlay(activeFloorId, { ...u0, yScale: ys, yFt: a.y - (a.y - u0.yFt) * (ys / ys0) });
+      setCalPending(null); setMode('select');
+      toast({ title: 'Up-and-down scale set', description: `This sheet is now stretched ${((ys - 1) * 100).toFixed(2)}% up and down against across.` });
+      return;
+    }
     let u = calibrateUnderlay(activeUnderlay, a, b, realFt);
     const centred = centerPlan(u);
     if (centred) u = centred;
@@ -3437,7 +3462,7 @@ export default function Takeoff() {
     // The job's PDF scale (see pdfScale).
     const ps = d?.pdfScale;
     setPdfScale(ps && Number(ps.ftPerPt) > 0 && Number(ps.ftPerPt) < 1e3
-      ? { fid: typeof ps.fid === 'string' ? ps.fid.slice(0, 100) : null, ftPerPt: Number(ps.ftPerPt), name: String(ps.name || '').slice(0, 300), xFt: Number(ps.xFt), yFt: Number(ps.yFt), floorName: String(ps.floorName || '').slice(0, 100) }
+      ? { fid: typeof ps.fid === 'string' ? ps.fid.slice(0, 100) : null, ftPerPt: Number(ps.ftPerPt), yScale: Number(ps.yScale) > 0.8 && Number(ps.yScale) < 1.25 ? Number(ps.yScale) : 1, name: String(ps.name || '').slice(0, 300), xFt: Number(ps.xFt), yFt: Number(ps.yFt), floorName: String(ps.floorName || '').slice(0, 100) }
       : null);
     // Underlays: release the old images, rebuild from the saved image data.
     Object.values(underlaysRef.current).forEach(releaseUnderlay);
@@ -3942,7 +3967,7 @@ export default function Takeoff() {
         open={!!calPending}
         measuredFt={calPending?.measuredFt}
         onApply={applyCalibration}
-        onCancel={() => setCalPending(null)}
+        onCancel={() => { setCalPending(null); calAxisRef.current = 'x'; }}
       />
 
 
@@ -3983,7 +4008,13 @@ export default function Takeoff() {
                 error: underlayError,
                 onLoadFile: onUnderlayFile,
                 onChangePage: changeUnderlayPage,
+                onStartCalibrateY: () => {
+                  calAxisRef.current = 'y';
+                  setUnderlayError(null);
+                  toast({ title: 'Up-and-down scale', description: 'Click both ends of the longest up-and-down dimension on this sheet, then type its length. Only the up-and-down size changes.' });
+                },
                 onStartCalibrate: () => {
+                  calAxisRef.current = 'x';
                   setUnderlayError(null);
                   toast({ title: 'Set the scale', description: 'Click both ends of the longest dimension you can find on this sheet, then type its length. The sheet resizes to match; the job\u2019s scale follows it if this is the sheet it came from.' });
                 },

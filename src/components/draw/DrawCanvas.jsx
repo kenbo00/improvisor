@@ -2188,7 +2188,7 @@ export default function DrawCanvas({
           x={(underlay.xFt / cellWidthFt) * CELL}
           y={(underlay.yFt / cellHeightFt) * CELL}
           width={((underlay.widthPx * underlay.ftPerPx) / cellWidthFt) * CELL}
-          height={((underlay.heightPx * underlay.ftPerPx) / cellHeightFt) * CELL}
+          height={((underlay.heightPx * underlay.ftPerPx * (underlay.yScale || 1)) / cellHeightFt) * CELL}
           opacity={underlay.opacity}
           preserveAspectRatio="none"
           pointerEvents="none"

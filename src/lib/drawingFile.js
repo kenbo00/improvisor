@@ -136,7 +136,7 @@ const dataUrlToBlob = (dataUrl) => {
 };
 
 // Underlay fields that describe placement and look, without the image itself.
-const UNDERLAY_FIELDS = ['name', 'widthPx', 'heightPx', 'page', 'pageCount', 'ptsPerPx', 'ftPerPx', 'xFt', 'yFt', 'opacity', 'visible', 'calibrated'];
+const UNDERLAY_FIELDS = ['name', 'widthPx', 'heightPx', 'page', 'pageCount', 'ptsPerPx', 'ftPerPx', 'yScale', 'xFt', 'yFt', 'opacity', 'visible', 'calibrated'];
 // Only the placement/look fields of an underlay.
 const pickUnderlay = (u) => Object.fromEntries(UNDERLAY_FIELDS.filter((k) => u[k] !== undefined).map((k) => [k, u[k]]));
 

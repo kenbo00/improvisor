@@ -16,7 +16,7 @@ import { PAPER_SCALES, fmtFeet } from '@/lib/planUnderlay';
  */
 export function UnderlayPanel({
   underlay, floorName, busy, error,
-  onLoadFile, onChangePage, onStartCalibrate, onPaperScale,
+  onLoadFile, onChangePage, onStartCalibrate, onStartCalibrateY, onPaperScale,
   onSetOpacity, onToggleVisible, onRemove, mode, setMode, onDone,
   floorBelowName = null, alignStep = null, row = false,
 }) {
@@ -53,6 +53,12 @@ export function UnderlayPanel({
               title="Click both ends of a long dimension on the print (kept horizontal or vertical), then type its length. Longer is more accurate. Works again any time to re-set the scale.">
               <Ruler className="h-4 w-4" /> {mode === 'calibrate' ? 'Scale: click both ends of a dimension (Esc cancels)' : `Scale: ${underlay.calibrated ? 'set' : 'not set'}`}
             </button>
+            {underlay.calibrated && onStartCalibrateY && (
+              <button onClick={() => { setMode('calibrate'); onStartCalibrateY(); onDone?.(); }} className={btn}
+                title="For a scanned sheet that's a little stretched: with the scale set across, click both ends of a long up-and-down dimension and type its length. Only the up-and-down size changes.">
+                <Ruler className="h-4 w-4 rotate-90" /> Up &amp; down{underlay.yScale && Math.abs(underlay.yScale - 1) > 1e-4 ? ` (${underlay.yScale > 1 ? '+' : ''}${((underlay.yScale - 1) * 100).toFixed(1)}%)` : ''}
+              </button>
+            )}
             {underlay.ptsPerPx && (
               <select defaultValue="" onChange={(e) => { const sc = PAPER_SCALES[Number(e.target.value)]; if (sc) onPaperScale(sc); e.target.value = ''; }}
                 className="h-6 shrink-0 rounded border bg-white px-1 text-[12px]" title="Only correct if the PDF is the original vector print at its stated scale (not a scan)">
@@ -163,7 +169,7 @@ export function UnderlayPanel({
               )}
               {underlay.calibrated && (
                 <div className="text-[11px] text-muted-foreground">
-                  Sheet covers {fmtFeet(underlay.widthPx * underlay.ftPerPx)} × {fmtFeet(underlay.heightPx * underlay.ftPerPx)}
+                  Sheet covers {fmtFeet(underlay.widthPx * underlay.ftPerPx)} × {fmtFeet(underlay.heightPx * underlay.ftPerPx * (underlay.yScale || 1))}
                 </div>
               )}
             </div>
