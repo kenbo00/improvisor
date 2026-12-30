@@ -26,8 +26,8 @@ export default function GridSettingsDialog({
   // Apply the grid size, kept within sensible limits.
   const handleOk = () => {
     onApply({
-      gridCols: clamp(draft.gridCols, 4, 400),
-      gridRows: clamp(draft.gridRows, 4, 400),
+      gridCols: clamp(draft.gridCols, 4, 1000),
+      gridRows: clamp(draft.gridRows, 4, 1000),
     });
     onOpenChange(false);
   };
@@ -46,7 +46,7 @@ export default function GridSettingsDialog({
               id="grid-w"
               type="number"
               min="4"
-              max="400"
+              max="1000"
               value={draft.gridCols}
               onChange={(e) => setDraft((d) => ({ ...d, gridCols: e.target.value }))}
               className="h-8 w-24 text-sm"
@@ -58,7 +58,7 @@ export default function GridSettingsDialog({
               id="grid-h"
               type="number"
               min="4"
-              max="400"
+              max="1000"
               value={draft.gridRows}
               onChange={(e) => setDraft((d) => ({ ...d, gridRows: e.target.value }))}
               className="h-8 w-24 text-sm"

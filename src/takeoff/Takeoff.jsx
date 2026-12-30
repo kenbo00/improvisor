@@ -27,7 +27,7 @@ import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
 import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText, pickRoomName, snapOutlinesToWalls, measureOpeningInBox } from '@/lib/autoRooms';
 import { pointInPoly } from '@/components/draw/roomGeometry';
-import { loadPdfJs, renderPlanFile, openPdf, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
+import { loadPdfJs, renderPlanFile, openPdf, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet, maxGridCells } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, readDrawingText, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
 import { FLOOR_COLOR_PALETTE } from '@/components/draw/FloorColorPicker';
 import { buildFloorDxf, dxfOrigin } from '@/lib/dxfExport';
@@ -353,7 +353,7 @@ export default function Takeoff() {
     const minC = Math.min(...all.map((q) => q.col)), maxC = Math.max(...all.map((q) => q.col));
     const minR = Math.min(...all.map((q) => q.row)), maxR = Math.max(...all.map((q) => q.row));
     const dC = M - Math.floor(minC), dR = M - Math.floor(minR);
-    const cols = Math.min(400, Math.ceil(maxC + dC) + M), rows = Math.min(400, Math.ceil(maxR + dR) + M);
+    const cols = Math.min(maxGridCells(cellWidthFt), Math.ceil(maxC + dC) + M), rows = Math.min(maxGridCells(cellHeightFt), Math.ceil(maxR + dR) + M);
     const mv = (q) => ({ ...q, col: q.col + dC, row: q.row + dR });
     setFloorBoundaries(Object.fromEntries(Object.entries(next).map(([fid, polys]) => [fid, (polys || []).map((poly) => poly.map(mv))])));
     setUnderlays((prev) => Object.fromEntries(Object.entries(prev).map(([fid, u]) => [fid, u ? { ...u, xFt: u.xFt + dC * cellWidthFt, yFt: u.yFt + dR * cellHeightFt } : u])));
@@ -2787,14 +2787,14 @@ export default function Takeoff() {
   const growGridToFit = (u) => {
     const { cols, rows } = gridToFit(u, cellWidthFt, cellHeightFt);
     if (cols > gridCols) {
-      const next = Math.min(cols, 400);
+      const next = Math.min(cols, maxGridCells(cellWidthFt));
       setGridCols(next);
       // The canvas keeps its width on screen, so more columns would mean
       // smaller cells: zoom in to match, so the plan and grid stay the size
       // they were.
       setZoom((z) => +Math.min(8, z * (next / gridCols)).toFixed(2));
     }
-    if (rows > gridRows) setGridRows(Math.min(rows, 400));
+    if (rows > gridRows) setGridRows(Math.min(rows, maxGridCells(cellHeightFt)));
   };
   // Zoom and scroll so the work fills the view, in the middle of it: this
   // floor's boundary and rooms, or the plan when nothing is drawn yet.
@@ -2843,8 +2843,8 @@ export default function Takeoff() {
   const centerPlan = (u, floorId = activeFloorId) => {
     if (rooms.some((r) => r.floorId === floorId) || floorBoundaries[floorId]?.length) return null;
     const w = u.widthPx * u.ftPerPx, h = u.heightPx * u.ftPerPx;
-    const cols = Math.min(400, Math.max(DEFAULT_GRID, Math.ceil((w + 8) / cellWidthFt)));
-    const rows = Math.min(400, Math.max(DEFAULT_GRID, Math.ceil((h + 8) / cellHeightFt)));
+    const cols = Math.min(maxGridCells(cellWidthFt), Math.max(DEFAULT_GRID, Math.ceil((w + 8) / cellWidthFt)));
+    const rows = Math.min(maxGridCells(cellHeightFt), Math.max(DEFAULT_GRID, Math.ceil((h + 8) / cellHeightFt)));
     if (cols !== gridCols) {
       setGridCols(cols);
       // Same cell size on screen as before.
@@ -3026,7 +3026,12 @@ export default function Takeoff() {
     nextAfterScale();
   };
   // Move the active floor's plan to a new position (feet).
-  const moveUnderlay = (xFt, yFt) => setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, xFt, yFt } : u));
+  const moveUnderlay = (xFt, yFt) => {
+    setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, xFt, yFt } : u));
+    // (The canvas grows to take in the whole plan.)
+    const cur = underlays[activeFloorId];
+    if (cur) growGridToFit({ ...cur, xFt, yFt });
+  };
   // Align plan to floor below (points in feet). The first pair moves the plan
   // so `from` lands on `to`; the optional second pair scales it about the
   // first point so `from2` lands on `to2`, then ends the tool.
@@ -3067,8 +3072,11 @@ export default function Takeoff() {
   const placeRoomSize = mode === 'draw' && drawTarget === 'room' && roomSizeValid
     ? { w: roomSizeFt.w / cellWidthFt, h: roomSizeFt.h / cellHeightFt } : null;
   const alignUnderlay = ({ from, to, anchor, from2, to2 }) => {
+    // The canvas grows to take in the whole plan where it lands.
+    const cur = underlays[activeFloorId];
     if (from && to) {
       setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, xFt: u.xFt + (to.x - from.x), yFt: u.yFt + (to.y - from.y) } : u));
+      if (cur) growGridToFit({ ...cur, xFt: cur.xFt + (to.x - from.x), yFt: cur.yFt + (to.y - from.y) });
       return;
     }
     if (!anchor || !from2 || !to2) return;
@@ -3086,6 +3094,7 @@ export default function Takeoff() {
         ...u, ftPerPx: u.ftPerPx * k, calibrated: true,
         xFt: anchor.x - (anchor.x - u.xFt) * k, yFt: anchor.y - (anchor.y - u.yFt) * k,
       } : u));
+      if (cur) growGridToFit({ ...cur, ftPerPx: cur.ftPerPx * k, xFt: anchor.x - (anchor.x - cur.xFt) * k, yFt: anchor.y - (anchor.y - cur.yFt) * k });
       toast({ title: 'Plan scale corrected', description: `This floor's plan was ${Math.abs((k - 1) * 100).toFixed(1)}% ${k > 1 ? 'small' : 'large'} against the floor below; it now matches.` });
     }
     setMode('select');

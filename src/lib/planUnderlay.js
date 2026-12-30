@@ -239,6 +239,10 @@ export const PAPER_SCALES = [
 ];
 
 /** Grid size (cells) needed so the whole underlay fits, with a 2 ft margin. */
+// The most grid cells the canvas grows to across (or down): 400, or as many
+// as make 250 ft with small cells, up to the 1000 a drawing file holds.
+export const maxGridCells = (cellFt) => Math.min(1000, Math.max(400, Math.ceil(250 / (cellFt || 1))));
+
 export function gridToFit(u, cellWidthFt, cellHeightFt) {
   const rightFt = u.xFt + u.widthPx * u.ftPerPx + 2;
   const bottomFt = u.yFt + u.heightPx * u.ftPerPx + 2;
