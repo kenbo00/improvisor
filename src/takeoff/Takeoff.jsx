@@ -3092,7 +3092,8 @@ export default function Takeoff() {
   };
   // The floor directly below the active one (floors run bottom → top).
   const activeFloorIdx = floors.findIndex((f) => f.id === activeFloorId);
-  const floorBelow = activeFloorIdx > 0 ? floors[activeFloorIdx - 1] : null;
+  // (The lowest floor, a basement, lines up with the floor above it.)
+  const floorBelow = activeFloorIdx > 0 ? floors[activeFloorIdx - 1] : activeFloorIdx === 0 && floors.length > 1 ? floors[1] : null;
   // Remove the active floor's plan underlay.
   // Undo brings it back: the picture is kept, not released, and the undo
   // step carries it.

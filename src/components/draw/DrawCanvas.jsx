@@ -463,7 +463,10 @@ export default function DrawCanvas({
   // The pull reaches about 14 screen pixels, at least half a cell.
   // The floor directly below the active one (floors run bottom → top), or null.
   const activeFloorIdx = floors.findIndex((f) => f.id === activeFloorId);
-  const floorBelowId = activeFloorIdx > 0 ? floors[activeFloorIdx - 1].id : null;
+  // The floor to line up with and trace over: the one below, or for the
+  // lowest floor (a basement) the one above it.
+  const refFloorIdx = activeFloorIdx > 0 ? activeFloorIdx - 1 : activeFloorIdx === 0 && floors.length > 1 ? 1 : -1;
+  const floorBelowId = refFloorIdx >= 0 ? floors[refFloorIdx].id : null;
   // Outlines of the floor below (its boundary and its rooms), for snapping an
   // upper floor onto it and for the dashed guide line.
   const belowOutlines = () => (floorBelowId ? [
@@ -3433,7 +3436,7 @@ export default function DrawCanvas({
         const segs = guideSegs;
         if (!segs.length) return null;
         const top = segs.reduce((m, [p]) => (p.row < m.row || (p.row === m.row && p.col < m.col) ? p : m), segs[0][0]);
-        const belowName = floors[activeFloorIdx - 1]?.name || 'Floor below';
+        const belowName = floors[refFloorIdx]?.name || 'Floor below';
         return (
           <g pointerEvents="none">
             {segs.map(([p, q], i) => (
@@ -3545,7 +3548,7 @@ export default function DrawCanvas({
           {snapHint.below && (
             <text x={snapHint.col * CELL + 10} y={snapHint.row * CELL - 8} fontSize={11} fontWeight={600} fill="#15803d"
               stroke="white" strokeWidth={3} paintOrder="stroke">
-              {`${floors[activeFloorIdx - 1]?.name || 'Floor below'} ${snapHint.snapped === 'corner' ? 'corner' : 'wall'}`}
+              {`${floors[refFloorIdx]?.name || 'Floor below'} ${snapHint.snapped === 'corner' ? 'corner' : 'wall'}`}
             </text>
           )}
         </g>
