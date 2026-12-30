@@ -3034,10 +3034,10 @@ export default function Takeoff() {
     setMode('select');
     nextAfterScale();
   };
-  // Scale set: on to the boundary (unless this floor already has one).
+  // Scale set: stay in Plan (Up & down and Align are there too); Next goes
+  // on to the outline.
   const nextAfterScale = () => {
-    if (floorBoundaries[activeFloorId]?.length) return;
-    chooseCategory('boundary');
+    toast({ title: 'Scale set', description: 'Line the sheet up with Align if needed, then Next: Outline.' });
   };
   // Scale the plan from a paper scale (e.g. 1/4" = 1') instead of a measured line.
   const applyUnderlayPaperScale = (sc) => {
