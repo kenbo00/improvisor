@@ -495,9 +495,10 @@ export default function Takeoff() {
       polyPts: f.pts, dimWOffset: -1.5, dimHOffset: -1.5, floorId,
       ...(stairs ? { stairs: true } : {}),
     };
-    // Windows and doors found on the room's outside walls go straight onto it.
-    const wins = openingsOnto(id, f.pts, f.windows || [], floorId, roomsNow, openingsNow);
-    return { room, wins };
+    // Rooms only: windows and doors are added in their own step (Windows &
+    // Doors), one click each with Auto Openings, which reads each one up close.
+    void openingsNow;
+    return { room, wins: [] };
   };
   // Windows, doors and open walls read from the plan (windows: [{ kind, at,
   // widthIn, … }]) as openings on room `id` (outline pts). An open wall goes
