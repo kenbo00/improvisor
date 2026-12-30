@@ -2863,6 +2863,13 @@ export default function Takeoff() {
     }), 60);
     return placed;
   };
+  // The scale to copy onto a new floor's PDF page: another floor's PDF whose
+  // scale is set, the same PDF first, then the lowest floor.
+  const scaleRef = (floorId, name) => {
+    const set = floors.filter((f) => f.id !== floorId).map((f) => ({ floorName: f.name || 'the other floor', u: underlays[f.id] }))
+      .filter(({ u }) => u?.calibrated && u.ptsPerPx && u.ftPerPx);
+    return set.find(({ u }) => u.name === name) || set[0] || null;
+  };
   // Load a plan image or PDF page as the active floor's underlay.
   const loadUnderlayFile = async (file, page = 1) => {
     const floorId = activeFloorId;
@@ -2878,6 +2885,20 @@ export default function Takeoff() {
         // Another page of the same PDF: keep position and carry the scale
         // across (pages of one set are normally drawn at the same scale).
         u = { ...prev, ...r, ftPerPx: prev.ftPerPx * (r.ptsPerPx / prev.ptsPerPx) };
+      } else if (r.ptsPerPx && scaleRef(floorId, file.name)) {
+        // A PDF page on a new floor: the scale set on another floor's PDF
+        // comes across (the same feet per point of the sheet), so the floors
+        // match exactly. Another page of the same PDF also starts where that
+        // floor's sits, which is usually close to lined up already.
+        const ref = scaleRef(floorId, file.name);
+        u = {
+          ...r, name: file.name, opacity: 0.5, visible: true, calibrated: true,
+          ...initialPlacement(r, gridCols * cellWidthFt),
+          ftPerPx: ref.u.ftPerPx * (r.ptsPerPx / ref.u.ptsPerPx),
+        };
+        if (ref.u.name === file.name) { u.xFt = ref.u.xFt; u.yFt = ref.u.yFt; } else u = centerPlan(u, floorId) || u;
+        growGridToFit(u);
+        toast({ title: 'Plan loaded at the same scale', description: `Scale copied from ${ref.floorName}. Next: line it up with Align (step 1), then set the outline.` });
       } else {
         u = {
           ...r, name: file.name, opacity: 0.5, visible: true, calibrated: false,
