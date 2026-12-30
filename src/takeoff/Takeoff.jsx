@@ -25,7 +25,7 @@ import SimpleModal from '@/components/draw/SimpleModal';
 import ToolCard from '@/components/draw/ToolCard';
 import CalibrateDialog from '@/components/draw/CalibrateDialog';
 import PagePickerDialog from '@/components/draw/PagePickerDialog';
-import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText, pickRoomName, snapOutlinesToWalls } from '@/lib/autoRooms';
+import { autoRoomsFromUnderlay, autoBoundaryFromUnderlay, pdfPageText, pickRoomName, snapOutlinesToWalls, measureOpeningInBox } from '@/lib/autoRooms';
 import { pointInPoly } from '@/components/draw/roomGeometry';
 import { loadPdfJs, renderPlanFile, openPdf, releaseUnderlay, isPdfFile, listPdfPages, releaseThumbs, initialPlacement, calibrateUnderlay, applyPaperScale, gridToFit, parseFtIn, fmtFeet } from '@/lib/planUnderlay';
 import { serializeDrawing, parseDrawing, readDrawingText, suggestDrawingFileName, pickDrawingSaveHandle, writeDrawingToHandle, downloadDrawing, pickDrawingToOpen, saveRecovery, clearRecovery, readDrawingFromHandle, newDocId, listRecentFiles, noteRecentFile, forgetRecentFile } from '@/lib/drawingFile';
@@ -877,7 +877,7 @@ export default function Takeoff() {
       if (!wins.length) {
         toast({
           title: res?.windows?.length ? 'Already there' : 'No window or door found there',
-          description: res?.windows?.length ? 'That room already has an opening at that spot.' : 'Click closer to its middle, or place it by hand with Window or Door.',
+          description: res?.windows?.length ? 'That room already has an opening at that spot.' : 'Drag a box around it instead: it goes in from the box.',
         });
         return;
       }
@@ -887,7 +887,7 @@ export default function Takeoff() {
       const what = o.type === 'window' ? 'Window' : (res.windows[0].kind === 'opening' ? 'Opening' : 'Door');
       toast({ title: `${what} added: ${fmtFeet((o.width || 0) / 12)}`, description: 'Click the next one. Undo takes this one back.' });
     } catch (err) {
-      toast({ title: 'Could not read that spot', description: err?.message || 'Try again, or place it by hand with Window or Door.', variant: 'destructive' });
+      toast({ title: 'Could not read that spot', description: err?.message || 'Drag a box around it instead.', variant: 'destructive' });
     } finally {
       setAutoBusy(false);
     }
@@ -895,6 +895,55 @@ export default function Takeoff() {
   // Auto Openings: read the windows and doors (and open walls between rooms)
   // inside a dragged box and add them to the rooms they're on. Openings the
   // rooms already have are left alone. One Undo step.
+  // One window or door from a box dragged round it (see autoOpeningsInBox).
+  // Returns { wins, what, widthIn }, 'taken' or null (no wall in the box).
+  const openingFromBox = async (box, targets, floorId, openingsNow) => {
+    const bx0 = box.col * cellWidthFt, bx1 = (box.col + box.w) * cellWidthFt;
+    const by0 = box.row * cellHeightFt, by1 = (box.row + box.h) * cellHeightFt;
+    const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
+    // The room side through the box with the most of it inside, nearest the
+    // middle on a tie.
+    let best = null;
+    for (const { r, pts } of targets) {
+      if (r.guide) continue;
+      pts.forEach((A, i) => {
+        const B = pts[(i + 1) % pts.length];
+        const ax = A.col * cellWidthFt, ay = A.row * cellHeightFt, bx = B.col * cellWidthFt, by = B.row * cellHeightFt;
+        const horiz = Math.abs(ay - by) < 1e-6, vert = Math.abs(ax - bx) < 1e-6;
+        if (horiz === vert) return;
+        const at = horiz ? ay : ax;
+        if (horiz ? at < by0 - 0.25 || at > by1 + 0.25 : at < bx0 - 0.25 || at > bx1 + 0.25) return;
+        const lo = Math.max(horiz ? Math.min(ax, bx) : Math.min(ay, by), horiz ? bx0 : by0);
+        const hi = Math.min(horiz ? Math.max(ax, bx) : Math.max(ay, by), horiz ? bx1 : by1);
+        if (hi - lo < 1) return;
+        const off = Math.abs(at - (horiz ? cy : cx));
+        const score = (hi - lo) - off * 0.5;
+        if (!best || score > best.score) best = { r, pts, horiz, at, lo, hi, score };
+      });
+    }
+    if (!best) return null;
+    let m = { lo: best.lo, hi: best.hi, door: false };
+    try {
+      m = await measureOpeningInBox({ underlay: planOf(floorId), wall: { horiz: best.horiz, at: best.at, lo: best.lo, hi: best.hi } });
+    } catch {
+      // Sized to the box.
+    }
+    const widthIn = Math.max(12, Math.round((m.hi - m.lo) * 12));
+    const mid = (m.lo + m.hi) / 2;
+    const at = best.horiz ? { col: mid / cellWidthFt, row: best.at / cellHeightFt } : { col: best.at / cellWidthFt, row: mid / cellHeightFt };
+    // A wall between two rooms (another room's side on the same line there).
+    const interior = targets.some(({ r, pts }) => r.id !== best.r.id && !r.guide && pts.some((A, i) => {
+      const B = pts[(i + 1) % pts.length];
+      const ax = A.col * cellWidthFt, ay = A.row * cellHeightFt, bx = B.col * cellWidthFt, by = B.row * cellHeightFt;
+      if (best.horiz) return Math.abs(ay - by) < 1e-6 && Math.abs(ay - best.at) < 1.25 && Math.min(ax, bx) < mid && Math.max(ax, bx) > mid;
+      return Math.abs(ax - bx) < 1e-6 && Math.abs(ax - best.at) < 1.25 && Math.min(ay, by) < mid && Math.max(ay, by) > mid;
+    }));
+    const kind = m.door || interior ? 'door' : 'window';
+    const wi = { kind, at, widthIn, horiz: best.horiz, ...(kind === 'door' && interior ? { interior: true } : {}) };
+    const wins = openingsOnto(best.r.id, best.pts, [wi], floorId, rooms, openingsNow);
+    if (!wins.length) return 'taken';
+    return { wins, what: kind === 'door' ? 'Door' : 'Window', widthIn };
+  };
   const autoOpeningsInBox = async (box) => {
     const floorId = activeFloorId;
     const u = underlays[floorId];
@@ -922,6 +971,8 @@ export default function Takeoff() {
         existing: onFloor.filter((r) => !ids.has(r.id)).flatMap((r) => roomPolygons(r, getOutlinePoints)),
         openingsOn: targets.map(({ r, pts }) => ({ id: r.id, pts })),
         grid: { cellWidthFt, cellHeightFt, stepFt: 0.5 },
+        // A box round one or a few: read up close.
+        fine: box.w * cellWidthFt * box.h * cellHeightFt <= 400,
       });
       let openingsNow = openings;
       const added = [];
@@ -931,8 +982,24 @@ export default function Takeoff() {
         openingsNow = [...openingsNow, ...wins];
         added.push(...wins);
       }
+      // Nothing read: the box is round one window or door. It goes on the
+      // room's wall that runs through the box, sized to where the wall's own
+      // darkness picks up again either side (or to the box), a door when a
+      // leaf stands off one end or the wall is between two rooms, otherwise
+      // a window.
       if (!added.length) {
-        toast({ title: 'No new windows or doors found', description: floorBoundaries[floorId]?.length ? 'Nothing new turned up in the box. Add any that were missed with Window or Door.' : 'Windows and doors are read along the outside walls: set the boundary first (Boundary tools).' });
+        const one = await openingFromBox(box, targets, floorId, openingsNow);
+        if (one === 'taken') {
+          toast({ title: 'Already there', description: 'That wall already has an opening there.' });
+          return;
+        }
+        if (!one) {
+          toast({ title: 'No wall in that box', description: 'Drag the box across a room\u2019s wall, around the window or door.' });
+          return;
+        }
+        commit();
+        setOpenings((prev) => [...prev, ...one.wins]);
+        toast({ title: `${one.what} added: ${fmtFeet(one.widthIn / 12)}`, description: 'Drag round the next one. Undo takes this one back.' });
         return;
       }
       commit();

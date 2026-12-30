@@ -2665,3 +2665,165 @@ function findWindows({ ptsFt, outsideEdges, inkAll, w, h, ox, oy, res, text, thi
   }
   return kept;
 }
+
+// ── One window or door, from a box dragged round it ─────────────────────────
+
+/**
+ * A box dragged round one window or door on a room's wall. wall: the room's
+ * side through the box ({ horiz, at, lo, hi } in feet: the side's line and
+ * the stretch of it inside the box). Reads the plan up close (1/8" a pixel)
+ * and returns { lo, hi } (feet along the wall: where the opening's ends are,
+ * the wall's own darkness picked up again either side of it, or the box's
+ * ends when that isn't clear), door (a door leaf standing off one end of it)
+ * and side (+1 / -1: the side of the wall the leaf stands on).
+ */
+export async function measureOpeningInBox({ underlay, wall }) {
+  const { horiz, at } = wall;
+  const lo0 = wall.lo, hi0 = wall.hi, span = hi0 - lo0;
+  const out = { lo: lo0, hi: hi0, door: false, side: 0, found: false };
+  if (!underlay?.src || span < 0.5) return out;
+  // Along the wall: the box and 1'-6" more each side (the wall either side);
+  // across it: the wall and room enough for a door leaf both sides.
+  const M = 1.5, R = Math.min(5, Math.max(2.5, span + 0.5));
+  const a0 = lo0 - M, a1 = hi0 + M, p0 = at - R, p1 = at + R;
+  let res = 1 / 96;
+  while (((a1 - a0) / res) * ((p1 - p0) / res) > 4e6) res *= 1.25;
+  const ox = horiz ? a0 : p0, oy = horiz ? p0 : a0;
+  const w = Math.ceil((horiz ? a1 - a0 : p1 - p0) / res), h = Math.ceil((horiz ? p1 - p0 : a1 - a0) / res);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  await drawPlan(ctx, underlay, ox, oy, res);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const N = w * h;
+  const gray = new Uint8Array(N);
+  for (let i = 0; i < N; i++) gray[i] = (rgba[i * 4] * 299 + rgba[i * 4 + 1] * 587 + rgba[i * 4 + 2] * 114) / 1000;
+  stretchInk(gray);
+  const thr = Math.min(215, Math.max(100, otsu(gray)));
+  // Darkness (0..1) and ink at (s along, d across), in feet.
+  const px = (s, d) => {
+    const X = horiz ? s : d, Y = horiz ? d : s;
+    const xi = Math.round((X - ox) / res), yi = Math.round((Y - oy) / res);
+    if (xi < 0 || yi < 0 || xi >= w || yi >= h) return -1;
+    return yi * w + xi;
+  };
+  const dark = (s, d) => { const q = px(s, d); return q < 0 ? 0 : (255 - gray[q]) / 255; };
+  const ink = (s, d) => { const q = px(s, d); return q >= 0 && gray[q] < thr; };
+  // The wall's band across: where the wall either side of the box is dark.
+  // Searched within 1'-3" of the room's side.
+  const sideS = [];
+  for (let s = a0 + 0.1; s < lo0 - 0.1; s += res * 2) sideS.push(s);
+  for (let s = hi0 + 0.1; s < a1 - 0.1; s += res * 2) sideS.push(s);
+  const rowDark = (d) => sideS.reduce((t, s) => t + (ink(s, d) ? 1 : 0), 0) / (sideS.length || 1);
+  let bandA = null, bandB = null;
+  {
+    const ds = [];
+    for (let d = at - 1.25; d <= at + 1.25; d += res) ds.push([d, rowDark(d)]);
+    // The run of rows (gaps under 3" bridged) with ink on most of the wall
+    // either side, nearest the room's side, 2" to 16" thick.
+    const on = ds.map(([, v]) => v >= 0.5);
+    const runs = [];
+    let st = -1, lastOn = -1;
+    on.forEach((v, i) => {
+      if (v) { if (st < 0) st = i; lastOn = i; }
+      else if (st >= 0 && (i - lastOn) * res > 0.25) { runs.push([st, lastOn]); st = -1; }
+    });
+    if (st >= 0) runs.push([st, lastOn]);
+    let best = null;
+    for (const [i, j] of runs) {
+      const A = ds[i][0], B = ds[j][0];
+      if (B - A < 1.5 / 12 || B - A > 16 / 12) continue;
+      const dist = at < A ? A - at : at > B ? at - B : 0;
+      if (!best || dist < best.dist) best = { A, B, dist };
+    }
+    if (best) { bandA = best.A; bandB = best.B; }
+  }
+  if (bandA == null) { bandA = at - 3 / 12; bandB = at + 3 / 12; }
+  // Darkness across the band at each step along.
+  const step = res;
+  const prof = [];
+  for (let s = a0; s <= a1; s += step) {
+    let t = 0, n = 0;
+    for (let d = bandA; d <= bandB; d += res) { t += dark(s, d); n++; }
+    prof.push([s, t / (n || 1)]);
+  }
+  const wallLevel = (() => {
+    const v = prof.filter(([s]) => s < lo0 - 0.1 || s > hi0 + 0.1).map(([, x]) => x).sort((x, y) => x - y);
+    return v.length ? v[Math.floor(v.length / 2)] : 0;
+  })();
+  if (wallLevel > 0.08) {
+    // From the box's middle out, both ways, until the wall's own darkness
+    // runs on for 3" (a tag, a sill line or a jamb inside the opening is
+    // shorter or lighter than that).
+    const wallish = prof.map(([, x]) => x >= wallLevel * 0.75);
+    const need = Math.max(1, Math.round((3 / 12) / step));
+    const mid = (lo0 + hi0) / 2;
+    const c = prof.findIndex(([s]) => s >= mid);
+    if (c >= 0) {
+      const walk = (dir) => {
+        let i = c, run = 0, last = c;
+        while (i + dir >= 0 && i + dir < prof.length) {
+          i += dir;
+          if (!wallish[i]) { run = 0; last = i; } else if (++run >= need) break;
+        }
+        return prof[last][0];
+      };
+      const lo = walk(-1), hi = walk(1);
+      // Kept when it's a real width and stays about within the box.
+      // A side that runs on past the box by more than 1'-3" isn't clear:
+      // that end is the box's.
+      const L = lo >= lo0 - 1.25 ? lo : lo0, H = hi <= hi0 + 1.25 ? hi : hi0;
+      if (H - L >= 1.25) { out.lo = L; out.hi = H; out.found = true; }
+    }
+  }
+  // A door leaf: a line standing straight off the wall at one end of the
+  // opening, about the opening's width long, on either side.
+  const width = out.hi - out.lo;
+  // ... and its swing: a quarter circle from the leaf's tip back to the
+  // opening's other end (most of it inked).
+  const arcAt = (s, sgn) => {
+    const face = sgn > 0 ? bandB : bandA;
+    const other = s === out.lo ? out.hi : out.lo, dir = Math.sign(other - s);
+    let n = 0, hit = 0;
+    for (let a = 12; a <= 78; a += 6) {
+      const t = (a * Math.PI) / 180;
+      n++;
+      // The leaf (so the swing) can be a few inches off the opening's width.
+      let got = false;
+      for (let rr = width * 0.8; rr <= width * 1.15 && !got; rr += res) {
+        if (ink(s + dir * rr * Math.cos(t), face + sgn * rr * Math.sin(t))) got = true;
+      }
+      if (got) hit++;
+    }
+    return hit / n;
+  };
+  const leafAt = (s, sgn) => {
+    const face = sgn > 0 ? bandB : bandA;
+    let best = 0;
+    for (let ds = -3 / 12; ds <= 3 / 12; ds += res) {
+      let n = 0, hit = 0;
+      for (let d = 2 / 12; d <= width * 0.8; d += res) {
+        n++;
+        // The leaf may be drawn a pixel or two thick, or off by one.
+        if (ink(s + ds, face + sgn * d) || ink(s + ds + res, face + sgn * d) || ink(s + ds - res, face + sgn * d)) hit++;
+      }
+      best = Math.max(best, n ? hit / n : 0);
+    }
+    return best;
+  };
+  if (width >= 1.25) {
+    let bestV = 0;
+    for (const sgn of [1, -1]) for (const s of [out.lo, out.hi]) {
+      // Leaf and swing both.
+      const v = Math.min(leafAt(s, sgn), arcAt(s, sgn));
+      if (v > bestV) { bestV = v; out.side = sgn; }
+    }
+    // Both drawn all the way (a dimension's extension lines or a counter
+    // edge make part of one, not both whole).
+    out.door = bestV >= 0.9;
+    if (!out.door) out.side = 0;
+  }
+  return out;
+}

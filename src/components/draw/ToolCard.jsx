@@ -109,7 +109,7 @@ const HELP = {
     ['Edit Angle', 'Click the wall that stays put, then the wall it meets at the corner, and type the angle inside the room (135° for a bay corner). The second wall turns about the corner and keeps its length.'],
   ],
   openings: [
-    ['Auto Openings', 'Once the rooms are made, click on each window and door on the plan: it is read up close and added to the wall it\'s in at its real width (a door between rooms goes on both rooms). Or drag a box to add every one inside it. Openings a room already has are left alone. Auto Scan makes rooms only, so this is the step for windows and doors.'],
+    ['Auto Openings', 'Drag a box around a window or door on the plan: it is read up close and put on the room\'s wall at its real width (a door between two rooms goes on both). If the plan doesn\'t show it clearly, it goes in sized to your box, as a door where a door leaf shows or the wall is between rooms, otherwise a window. A box around several adds them all; a click on one works too.'],
     ['Window / Door', 'Place one by hand: drag a box around it on the plan, or click a wall.'],
   ],
   export: [
@@ -305,11 +305,11 @@ export default function ToolCard(p) {
               active={mode === 'draw' && drawTarget === 'auto-openings'}
               disabled={!hasUnderlay || !hasRooms || autoBusy}
               onClick={() => pickDraw('auto-openings', 'draw')}
-              title={!hasUnderlay ? 'Load a plan (Import) first' : !hasRooms ? 'Make the rooms first' : 'Click on each window or door on the plan to add it (or drag a box over several)'} />
+              title={!hasUnderlay ? 'Load a plan (Import) first' : !hasRooms ? 'Make the rooms first' : 'Drag a box around each window or door on the plan to add it'} />
             <Tile icon={WindowIcon} label="Window" active={activeOpening === 'window'} onClick={() => pickOpening('window')} title="Drag a box around a window on the plan, or click an outside wall" />
             <Tile icon={DoorIcon} label="Door" active={activeOpening === 'door'} onClick={() => pickOpening('door')} title="Drag a box around a door on the plan, or click an outside wall" />
           </Grid>
-          <Hint>{hasRooms ? 'Click each window and door on the plan: it is read up close and added to the room\'s wall at its real width.' : 'Make the rooms first (Rooms).'}</Hint>
+          <Hint>{hasRooms ? 'Drag a box around each window or door on the plan: it goes on the room\'s wall at its real width.' : 'Make the rooms first (Rooms).'}</Hint>
         </>
       );
       break;
