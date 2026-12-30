@@ -2337,6 +2337,8 @@ export default function Takeoff() {
   };
   // snaps: [{ value, horiz }] -> the values snapped, and the guides shown.
   const snapAlign = (room, wants, own = []) => {
+    // Snap off: walls go exactly where they're dragged, no pull to others.
+    if (!snapToGrid) { setAlignGuides([]); return wants.map(({ value }) => value); }
     const { cols, rows } = alignTargets(room, own);
     const guides = [];
     const out = wants.map(({ value, horiz }) => {

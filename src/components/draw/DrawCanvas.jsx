@@ -1597,11 +1597,13 @@ export default function DrawCanvas({
       return;
     }
     if (resizeDrag) {
-      const { col, row } = toGrid(e);
+      // Snap off: the edge goes exactly where it's dragged, no pull to walls.
+      const free = !snapToGrid;
+      const { col, row } = free ? toGridFloat(e) : toGrid(e);
       const o = resizeDrag.orig;
       const eHas = (d) => resizeDrag.edge.includes(d);
       // A dragged edge near a boundary or room wall lands on it.
-      const sp = smartSnap(e, [resizeDrag.roomId]);
+      const sp = free ? { snapped: null } : smartSnap(e, [resizeDrag.roomId]);
       const thr = snapReach();
       const raw = toGridFloat(e);
       const snapX = sp.snapped && Math.abs(sp.col - raw.col) < thr ? sp.col : null;
@@ -1610,6 +1612,7 @@ export default function DrawCanvas({
       let right = eHas('e') ? (snapX ?? col + 1) : o.col + o.w;
       let top = eHas('n') ? (snapY ?? row) : o.row;
       let bottom = eHas('s') ? (snapY ?? row + 1) : o.row + o.h;
+      if (free) { if (eHas('e')) right = col; if (eHas('s')) bottom = row; }
       if (right - left < 1) { if (eHas('e')) right = left + 1; else left = right - 1; }
       if (bottom - top < 1) { if (eHas('s')) bottom = top + 1; else top = bottom - 1; }
       // Past the left/top edge is passed through: the page stretches the canvas.
