@@ -49,9 +49,9 @@ export function UnderlayPanel({
             )}
             <span className="mx-0.5 h-5 w-px bg-border" />
             <button onClick={() => { setMode('calibrate'); onStartCalibrate(); onDone?.(); }}
-              className={`${btn} ${underlay.calibrated ? '' : 'border-amber-400 bg-amber-50'}`}
-              title="Click both ends of a long dimension on the print (kept horizontal or vertical), then type its length. Longer is more accurate.">
-              <Ruler className="h-4 w-4" /> Scale: {underlay.calibrated ? 'set' : 'not set'}
+              className={`${btn} ${mode === 'calibrate' ? 'bg-secondary text-secondary-foreground' : underlay.calibrated ? '' : 'border-amber-400 bg-amber-50'}`}
+              title="Click both ends of a long dimension on the print (kept horizontal or vertical), then type its length. Longer is more accurate. Works again any time to re-set the scale.">
+              <Ruler className="h-4 w-4" /> {mode === 'calibrate' ? 'Scale: click both ends of a dimension (Esc cancels)' : `Scale: ${underlay.calibrated ? 'set' : 'not set'}`}
             </button>
             {underlay.ptsPerPx && (
               <select defaultValue="" onChange={(e) => { const sc = PAPER_SCALES[Number(e.target.value)]; if (sc) onPaperScale(sc); e.target.value = ''; }}

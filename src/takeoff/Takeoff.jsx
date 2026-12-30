@@ -3983,7 +3983,10 @@ export default function Takeoff() {
                 error: underlayError,
                 onLoadFile: onUnderlayFile,
                 onChangePage: changeUnderlayPage,
-                onStartCalibrate: () => setUnderlayError(null),
+                onStartCalibrate: () => {
+                  setUnderlayError(null);
+                  toast({ title: 'Set the scale', description: 'Click both ends of the longest dimension you can find on this sheet, then type its length. The sheet resizes to match; the job\u2019s scale follows it if this is the sheet it came from.' });
+                },
                 onPaperScale: applyUnderlayPaperScale,
                 onSetOpacity: (v) => setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, opacity: v } : u)),
                 onToggleVisible: () => setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, visible: !u.visible } : u)),
