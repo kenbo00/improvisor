@@ -2181,7 +2181,8 @@ export default function DrawCanvas({
           <line x1="0" y1="0" x2="0" y2="8" stroke="#94a3b8" strokeWidth="1" strokeOpacity={0.35} />
         </pattern>
       </defs>
-      {underlay && underlay.visible && underlay.src && (
+      {/* The floor's plan; not while the floor is turned off in the Floor Manager. */}
+      {underlay && underlay.visible && underlay.src && floorVisibleMap?.[activeFloorId] !== false && (
         <image
           href={underlay.src}
           x={(underlay.xFt / cellWidthFt) * CELL}
@@ -3558,7 +3559,7 @@ export default function DrawCanvas({
 
       {/* Boundary edit squares (while the Boundary tools are open): drag a
           corner to move it, or the middle of a straight side to stretch it. */}
-      {editBoundary && (floorBoundaries?.[activeFloorId] || []).map((pts, pi) => (
+      {editBoundary && floorVisibleMap?.[activeFloorId] !== false && (floorBoundaries?.[activeFloorId] || []).map((pts, pi) => (
         <g key={`be-${pi}`}>
           {pts.map((a, i) => {
             const b = pts[(i + 1) % pts.length];
