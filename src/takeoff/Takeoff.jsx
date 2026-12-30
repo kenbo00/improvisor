@@ -3076,11 +3076,14 @@ export default function Takeoff() {
     const d2 = Math.hypot(to2.x - anchor.x, to2.y - anchor.y);
     if (d1 < 1 || d2 < 1) { setMode('select'); return; }
     const k = d2 / d1;
+    // Matched to the floor below, the plan's scale counts as set (and is
+    // kept for floors added after).
     if (Math.abs(k - 1) < 0.002) {
+      setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, calibrated: true } : u));
       toast({ title: 'Plans line up', description: 'The two floors are already at the same scale.' });
     } else {
       setFloorUnderlay(activeFloorId, (u) => (u ? {
-        ...u, ftPerPx: u.ftPerPx * k,
+        ...u, ftPerPx: u.ftPerPx * k, calibrated: true,
         xFt: anchor.x - (anchor.x - u.xFt) * k, yFt: anchor.y - (anchor.y - u.yFt) * k,
       } : u));
       toast({ title: 'Plan scale corrected', description: `This floor's plan was ${Math.abs((k - 1) * 100).toFixed(1)}% ${k > 1 ? 'small' : 'large'} against the floor below; it now matches.` });

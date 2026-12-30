@@ -84,7 +84,7 @@ export function UnderlayPanel({
                 {[
                   'Click an outside corner on this floor’s plan.',
                   `Click the same corner on ${floorBelowName}.`,
-                  'Optional: click a far corner to check the scale, or Esc to finish.',
+                  'Click a far corner to match the scale too (sets this plan\u2019s scale), or Esc to finish.',
                   `Click the same far corner on ${floorBelowName}.`,
                 ][alignStep || 0]}
               </span>
