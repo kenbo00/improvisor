@@ -86,3 +86,15 @@ test('only the chosen floor is exported', () => {
   const rooms = [room('A', 0, 0, 10, 10), room('B', 0, 0, 10, 10, { floorId: 'f2' })];
   assert.equal(buildFloorDxf({ rooms, floorId: 'f2' }).roomCount, 1);
 });
+
+test('windows are blue with long end ticks', () => {
+  const rooms = [room('A', 0, 0, 10, 10)];
+  const openings = [{ id: 'w1', type: 'window', roomId: 'A', wallIdx: 0, t: 0.5, width: 36, height: 48 }];
+  const { text } = buildFloorDxf({ rooms, openings, floorId: 'f1' });
+  const wl = lines(text).filter((l) => l.layer === 'WINDOWS');
+  assert.equal(wl.length, 3);
+  // The two end ticks run 16" across the wall.
+  const ticks = wl.filter((l) => Math.abs(Math.hypot(l.x2 - l.x1, l.y2 - l.y1) - 16) < 0.01);
+  assert.equal(ticks.length, 2);
+  assert.match(text, /LAYER\r\n2\r\nWINDOWS\r\n70\r\n0\r\n62\r\n5\r\n/);
+});

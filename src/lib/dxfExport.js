@@ -10,7 +10,8 @@
 //   WALLS    room outlines (a wall shared by two rooms is drawn once), plus
 //            the floor's boundary where no room wall already runs along it
 //            (outside walls of hallways and other spaces not made into rooms)
-//   WINDOWS  each window: a line along the wall plus a tick at each end
+//   WINDOWS  each window: a line along the wall plus a long tick (8" each
+//            side of the wall) at each end, so it stands out
 //   DOORS    each door or glass door, the same way
 //   OPENINGS doorways with no door
 //   ROOMS    room names
@@ -21,7 +22,7 @@ import { getOutlinePoints } from '@/components/draw/unionOutline';
 
 const LAYERS = [
   ['WALLS', 7], // white / black
-  ['WINDOWS', 4], // cyan
+  ['WINDOWS', 5], // blue: dark enough to stand out on a white sheet
   ['DOORS', 30], // orange
   ['OPENINGS', 8], // grey
   ['ROOMS', 3], // green
@@ -116,7 +117,8 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
         const c = [A[0] + ux * len * t, A[1] + uy * len * t];
         const s = [c[0] - ux * w / 2, c[1] - uy * w / 2], e = [c[0] + ux * w / 2, c[1] + uy * w / 2];
         const layer = o.type === 'window' ? 'WINDOWS' : (o.doorType === 'opening' ? 'OPENINGS' : 'DOORS');
-        const tick = 3; // inches either side of the wall line
+        // Inches either side of the wall line: windows long, to be seen easily.
+        const tick = layer === 'WINDOWS' ? 8 : 3;
         line(layer, s[0], s[1], e[0], e[1]);
         line(layer, s[0] - uy * tick, s[1] + ux * tick, s[0] + uy * tick, s[1] - ux * tick);
         line(layer, e[0] - uy * tick, e[1] + ux * tick, e[0] + uy * tick, e[1] - ux * tick);
@@ -124,7 +126,7 @@ export function buildFloorDxf({ rooms = [], openings = [], floorId, cellWidthFt 
         // (3-0 x 4-0), turned to read along the wall.
         const hIn = Number(o.height) || (o.type === 'window' ? 48 : 80);
         const label = layer === 'OPENINGS' ? ftIn(w) : `${ftIn(w)} x ${ftIn(hIn)}`;
-        const side = inwardSign * 9;
+        const side = inwardSign * (layer === 'WINDOWS' ? 12 : 9);
         let rot = -Math.atan2(uy, ux) * 180 / Math.PI;
         if (rot > 90) rot -= 180;
         if (rot <= -90) rot += 180;
