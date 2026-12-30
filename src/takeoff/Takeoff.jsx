@@ -2863,12 +2863,30 @@ export default function Takeoff() {
     }), 60);
     return placed;
   };
+  // The job's PDF scale, kept with the drawing (and in its file): feet per
+  // point of the sheet, from the last floor whose PDF scale was set, with
+  // where that page sat. A floor whose plan was since removed still passes
+  // its scale on.
+  const [pdfScale, setPdfScale] = useState(null);
+  useEffect(() => {
+    const pick = (fid) => { const u = underlays[fid]; return u?.calibrated && u.ptsPerPx && u.ftPerPx ? { fid, u } : null; };
+    const got = pick(activeFloorId) || floors.map((f) => pick(f.id)).find(Boolean);
+    if (!got) return;
+    const next = { ftPerPt: got.u.ftPerPx / got.u.ptsPerPx, name: got.u.name || '', xFt: got.u.xFt, yFt: got.u.yFt, floorName: floors.find((f) => f.id === got.fid)?.name || '' };
+    setPdfScale((prev) => (prev && prev.ftPerPt === next.ftPerPt && prev.name === next.name && prev.xFt === next.xFt && prev.yFt === next.yFt && prev.floorName === next.floorName ? prev : next));
+  }, [underlays, activeFloorId, floors]);
   // The scale to copy onto a new floor's PDF page: another floor's PDF whose
-  // scale is set, the same PDF first, then the lowest floor.
+  // scale is set, the same PDF first, then the lowest floor; else the job's
+  // kept PDF scale.
   const scaleRef = (floorId, name) => {
     const set = floors.filter((f) => f.id !== floorId).map((f) => ({ floorName: f.name || 'the other floor', u: underlays[f.id] }))
       .filter(({ u }) => u?.calibrated && u.ptsPerPx && u.ftPerPx);
-    return set.find(({ u }) => u.name === name) || set[0] || null;
+    const found = set.find(({ u }) => u.name === name) || set[0];
+    if (found) return found;
+    if (pdfScale?.ftPerPt > 0) {
+      return { floorName: pdfScale.floorName || 'the other floor', u: { ftPerPx: pdfScale.ftPerPt, ptsPerPx: 1, name: pdfScale.name, xFt: pdfScale.xFt, yFt: pdfScale.yFt } };
+    }
+    return null;
   };
   // Load a plan image or PDF page as the active floor's underlay.
   const loadUnderlayFile = async (file, page = 1) => {
@@ -2898,7 +2916,7 @@ export default function Takeoff() {
           ...initialPlacement(r, gridCols * cellWidthFt),
           ftPerPx: ref.u.ftPerPx * (r.ptsPerPx / ref.u.ptsPerPx),
         };
-        if (ref.u.name === file.name) { u.xFt = ref.u.xFt; u.yFt = ref.u.yFt; } else u = centerPlan(u, floorId) || u;
+        if (ref.u.name === file.name && Number.isFinite(ref.u.xFt) && Number.isFinite(ref.u.yFt)) { u.xFt = ref.u.xFt; u.yFt = ref.u.yFt; } else u = centerPlan(u, floorId) || u;
         growGridToFit(u);
         toast({ title: 'Plan loaded at the same scale', description: `Scale copied from ${ref.floorName}. Next: line it up with Align (step 1), then set the outline.` });
       } else {
@@ -2914,7 +2932,12 @@ export default function Takeoff() {
       setFloorUnderlay(floorId, u);
       setPlanLog((prev) => ({ ...prev, [floorId]: { name: file.name, page: r.pageCount > 1 ? page : null } }));
       if (!u.calibrated) {
-        toast({ title: 'Plan loaded', description: 'Next: set the scale. Click both ends of a known dimension on the plan.' });
+        toast({
+          title: 'Plan loaded',
+          description: floors.length > 1 && r.ptsPerPx
+            ? 'No other floor has a PDF scale to copy yet. Set the scale here once (click both ends of a known dimension); floors added after take it.'
+            : 'Next: set the scale. Click both ends of a known dimension on the plan.',
+        });
         setMode('calibrate');
       }
     } catch (err) {
@@ -3288,12 +3311,12 @@ export default function Takeoff() {
     drawing: {
       project: projectInfo,
       docId: docIdRef.current,
-      rooms, openings, dimensions, angleDimensions, floors, activeFloorId, floorBoundaries, planLog,
+      rooms, openings, dimensions, angleDimensions, floors, activeFloorId, floorBoundaries, planLog, pdfScale,
       jobTime: { ...jobTimeRef.current },
       grid: { cellWidthFt, cellHeightFt, snapWidthFt, snapHeightFt, gridCols, gridRows, snapToGrid, gridOn },
     },
     underlays,
-  }), [projectInfo, rooms, openings, dimensions, angleDimensions, floors, activeFloorId, floorBoundaries, planLog,
+  }), [projectInfo, rooms, openings, dimensions, angleDimensions, floors, activeFloorId, floorBoundaries, planLog, pdfScale,
     cellWidthFt, cellHeightFt, snapWidthFt, snapHeightFt, gridCols, gridRows, snapToGrid, gridOn, underlays]);
 
   useEffect(() => { if (rooms.length || Object.keys(underlays).length) jobStartedRef.current = true; }, [rooms.length, underlays]);
@@ -3397,6 +3420,11 @@ export default function Takeoff() {
     if (g.gridRows) setGridRows(g.gridRows);
     if (typeof g.snapToGrid === 'boolean') setSnapToGrid(g.snapToGrid);
     if (typeof g.gridOn === 'boolean') setGridOn(g.gridOn);
+    // The job's PDF scale (see pdfScale).
+    const ps = d?.pdfScale;
+    setPdfScale(ps && Number(ps.ftPerPt) > 0 && Number(ps.ftPerPt) < 1e3
+      ? { ftPerPt: Number(ps.ftPerPt), name: String(ps.name || '').slice(0, 300), xFt: Number(ps.xFt), yFt: Number(ps.yFt), floorName: String(ps.floorName || '').slice(0, 100) }
+      : null);
     // Underlays: release the old images, rebuild from the saved image data.
     Object.values(underlaysRef.current).forEach(releaseUnderlay);
     underlayFiles.current = {};
