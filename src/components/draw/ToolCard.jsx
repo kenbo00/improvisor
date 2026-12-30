@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import {
   Layers, Minus, Ruler, FileImage, House, SquarePen,
-  SquareDashed, Spline, SquarePlus, Trash2, Wand2, Footprints, Lasso, Info, TriangleRight, ScanLine, DoorOpen,
+  SquareDashed, Spline, SquarePlus, Trash2, Wand2, Footprints, Lasso, Info, TriangleRight, ScanLine, DoorOpen, FileText, ChevronRight,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { RoomIcon, WallByWallIcon, WindowIcon, DoorIcon, DimensionIcon, DimsToRoomIcon } from '@/components/draw/RoomToolIcons';
@@ -25,13 +25,18 @@ function AngleIcon(props) {
 // row of icon tiles under the toolbar, and stays until another category is
 // picked.
 
+// The work goes in steps, left to right in the toolbar: each step's tools
+// show in the tool card, with a Next button to the step after. Measure sits
+// apart from the steps.
 export const TOOL_CATEGORIES = [
-  { id: 'plan', label: 'Import', icon: FileImage },
-  { id: 'boundary', label: 'Boundary', icon: SquareDashed },
-  { id: 'draw', label: 'Draw', icon: House },
-  { id: 'edit', label: 'Edit', icon: SquarePen },
+  { id: 'plan', label: 'Plan', step: 1, icon: FileImage },
+  { id: 'boundary', label: 'Outline', step: 2, icon: SquareDashed },
+  { id: 'draw', label: 'Rooms', step: 3, icon: House },
+  { id: 'openings', label: 'Windows & Doors', step: 4, icon: DoorOpen },
+  { id: 'export', label: 'Export', step: 5, icon: FileText },
   { id: 'measure', label: 'Measure', icon: Ruler },
 ];
+export const STEP_CATEGORIES = TOOL_CATEGORIES.filter((c) => c.step);
 
 // Row layout (the tools in a strip under the toolbar) or the stacked card.
 const RowLayout = React.createContext(false);
@@ -97,14 +102,18 @@ const HELP = {
     ['Auto Room', 'Click inside a room on the plan and it fills out to the walls, or drag a box around an open area.'],
     ['Auto Outline', 'For an odd-shaped room: click roughly around its corners, then the first corner again; the room is read from the plan inside your outline.'],
     ['Auto Stairs', 'Like Auto Room, for a stairway: click it or box it. Treads are drawn every 12".'],
-    ['Auto Openings', 'Once the rooms are made, click on each window and door on the plan: it is read up close and added to the wall it\'s in at its real width (a door between rooms goes on both rooms). Or drag a box to add every one inside it. Openings a room already has are left alone. Auto Scan makes rooms only, so this is the step for windows and doors.'],
     ['Combine', 'Click a room, Ctrl+click the rooms beside it, then Combine: they become one room and the walls between them go. Works on any shape, including rooms from Auto Room. Undo splits them again.'],
     ['Tip', 'Trace the floor with Boundary first and rooms will fill it in. Esc cancels.'],
-  ],
-  edit: [
     ['Edit Points', 'Drag a room\'s corners or walls.'],
     ['Subtract', 'Ctrl+click rooms; the later ones are cut out of the first.'],
     ['Edit Angle', 'Click the wall that stays put, then the wall it meets at the corner, and type the angle inside the room (135° for a bay corner). The second wall turns about the corner and keeps its length.'],
+  ],
+  openings: [
+    ['Auto Openings', 'Once the rooms are made, click on each window and door on the plan: it is read up close and added to the wall it\'s in at its real width (a door between rooms goes on both rooms). Or drag a box to add every one inside it. Openings a room already has are left alone. Auto Scan makes rooms only, so this is the step for windows and doors.'],
+    ['Window / Door', 'Place one by hand: drag a box around it on the plan, or click a wall.'],
+  ],
+  export: [
+    ['DXF', 'Saves the rooms (named), windows and doors on their own layers, sized for Wrightsoft or AutoCAD. Inner boundaries not yet scanned are left out.'],
   ],
   measure: [
     ['Dimension', 'Press, drag and release for each outside wall, end to end around the house. Hold Shift to keep it straight. Ends snap to other dimensions and to room corners.'],
@@ -178,7 +187,7 @@ export default function ToolCard(p) {
     underlayProps,
     drawTarget = 'room', setDrawTarget, hasBoundary, leftoverCount = 0, leftoverSqFt = 0, leftoverSelected,
     onLeftoverToRooms, onRemoveBoundary, hasUnderlay = false, autoBusy = false,
-    onAutoScan,
+    onAutoScan, onPickCategory, exportInfo, onExportDxf, onExportAllDxf,
   } = p;
   // Room tools and boundary tools share the two drawing modes; drawTarget
   // says which one the next shape becomes.
@@ -189,6 +198,7 @@ export default function ToolCard(p) {
     setActiveOpening(null);
   };
   const cat = TOOL_CATEGORIES.find((c) => c.id === category) || TOOL_CATEGORIES.find((c) => c.id === 'draw');
+  const stepTitle = cat.step ? `${cat.step}. ${cat.label}` : cat.label;
   // Toggle a canvas tool (clicking it again goes back to Select).
   const pickMode = (v) => { setMode(mode === v ? 'select' : v); setActiveOpening(null); };
   // Toggle the window or door tool.
@@ -260,14 +270,10 @@ export default function ToolCard(p) {
               disabled={!hasUnderlay || autoBusy}
               onClick={() => pickDraw('auto-stairs', 'draw')}
               title={!hasUnderlay ? 'Load a plan (Import) first' : 'Like Auto Room, for a stairway: click it or box it; treads are drawn every 12"'} />
-            <Tile icon={DoorOpen} label="Auto Openings"
-              active={mode === 'draw' && drawTarget === 'auto-openings'}
-              disabled={!hasUnderlay || !hasRooms || autoBusy}
-              onClick={() => pickDraw('auto-openings', 'draw')}
-              title={!hasUnderlay ? 'Load a plan (Import) first' : !hasRooms ? 'Make the rooms first' : 'Click on each window or door on the plan to add it (or drag a box over several)'} />
-            <Tile icon={WindowIcon} label="Window" active={activeOpening === 'window'} onClick={() => pickOpening('window')} title="Drag a box around a window on the plan, or click an outside wall" />
-            <Tile icon={DoorIcon} label="Door" active={activeOpening === 'door'} onClick={() => pickOpening('door')} title="Drag a box around a door on the plan, or click an outside wall" />
             <Tile icon={Layers} label={`Combine${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canCombine} onClick={onCombine} title="Join the selected rooms that share walls into one room (click a room, then Ctrl+click the rooms beside it)" />
+            <Tile icon={EditPointsIcon} label="Edit Points" active={mode === 'edit-points'} disabled={!hasRooms} onClick={() => pickMode('edit-points')} title="Drag a room's corners or walls" />
+            <Tile icon={Minus} label={`Subtract${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canSubtract} onClick={onSubtract} title="Cut the selected rooms out of the first one" />
+            <Tile icon={TriangleRight} label="Edit Angle" active={mode === 'angle-edit'} disabled={!hasRooms} onClick={() => pickMode('angle-edit')} title="Click two walls that meet at a corner, then type the angle between them" />
           </Grid>
           {mode === 'draw' && drawTarget === 'room' && setRoomSize && (
             <div className="space-y-1 rounded-md border bg-muted/30 p-2">
@@ -291,17 +297,40 @@ export default function ToolCard(p) {
         </>
       );
       break;
-    case 'edit':
+    case 'openings':
       body = (
         <>
           <Grid>
-            <Tile icon={EditPointsIcon} label="Edit Points" active={mode === 'edit-points'} disabled={!hasRooms} onClick={() => pickMode('edit-points')} title="Drag a room's corners or walls" />
-            <Tile icon={Minus} label={`Subtract${selectedRoomCount > 0 ? ` (${selectedRoomCount})` : ''}`} disabled={!canSubtract} onClick={onSubtract} title="Cut the selected rooms out of the first one" />
-            <Tile icon={TriangleRight} label="Edit Angle" active={mode === 'angle-edit'} disabled={!hasRooms} onClick={() => pickMode('angle-edit')} title="Click two walls that meet at a corner, then type the angle between them" />
+            <Tile icon={DoorOpen} label="Auto Openings"
+              active={mode === 'draw' && drawTarget === 'auto-openings'}
+              disabled={!hasUnderlay || !hasRooms || autoBusy}
+              onClick={() => pickDraw('auto-openings', 'draw')}
+              title={!hasUnderlay ? 'Load a plan (Import) first' : !hasRooms ? 'Make the rooms first' : 'Click on each window or door on the plan to add it (or drag a box over several)'} />
+            <Tile icon={WindowIcon} label="Window" active={activeOpening === 'window'} onClick={() => pickOpening('window')} title="Drag a box around a window on the plan, or click an outside wall" />
+            <Tile icon={DoorIcon} label="Door" active={activeOpening === 'door'} onClick={() => pickOpening('door')} title="Drag a box around a door on the plan, or click an outside wall" />
           </Grid>
+          <Hint>{hasRooms ? 'Click each window and door on the plan: it is read up close and added to the room\'s wall at its real width.' : 'Make the rooms first (Rooms).'}</Hint>
         </>
       );
       break;
+    case 'export': {
+      const x = exportInfo || {};
+      body = (
+        <>
+          <Grid>
+            <Tile icon={FileText} label="DXF (this floor)" disabled={!onExportDxf || !x.rooms} onClick={onExportDxf} title="Save this floor as a DXF for Wrightsoft or AutoCAD" />
+            <Tile icon={FileText} label="DXF (all floors)" disabled={!onExportAllDxf || !x.rooms} onClick={onExportAllDxf} title="Save every floor as DXF files" />
+          </Grid>
+          <Hint>{[
+            `${x.rooms || 0} room${x.rooms === 1 ? '' : 's'}, ${x.openings || 0} window${x.openings === 1 ? '' : 's'}/door${x.openings === 1 ? '' : 's'}`,
+            x.unnamed ? `${x.unnamed} still named "Room #"` : null,
+            x.guides ? `${x.guides} inner boundar${x.guides === 1 ? 'y' : 'ies'} not scanned yet (not exported)` : null,
+            x.leftoverSqFt >= 1 ? `${Math.round(x.leftoverSqFt)} sq ft of the boundary is no room` : null,
+          ].filter(Boolean).join(' · ')}</Hint>
+        </>
+      );
+      break;
+    }
     case 'measure':
       body = (
         <Grid>
@@ -318,12 +347,26 @@ export default function ToolCard(p) {
       body = null;
   }
 
+  // Next: the step after this one.
+  const nextStep = cat.step ? STEP_CATEGORIES.find((c) => c.step === cat.step + 1) : null;
+  if (nextStep && onPickCategory) {
+    body = (
+      <>
+        {body}
+        <button type="button" onClick={() => onPickCategory(nextStep.id)}
+          className="ml-1 flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-md bg-primary px-2 py-1 text-[12px] font-semibold leading-none text-primary-foreground hover:opacity-90"
+          title={`Go on to step ${nextStep.step}: ${nextStep.label}`}>
+          Next: {nextStep.label} <ChevronRight className="h-3.5 w-3.5" />
+        </button>
+      </>
+    );
+  }
   if (p.layout === 'row') {
     return (
       <RowLayout.Provider value>
         <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-2 py-1 shadow-sm">
           <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto [&_p]:hidden [&>div]:flex [&>div]:shrink-0 [&>div]:items-center [&>div]:gap-1.5 [&>div]:space-y-0 [&>div]:py-1">{body}</div>
-          <div className="shrink-0"><HelpButton title={cat.label} items={HELP[cat.id]} /></div>
+          <div className="shrink-0"><HelpButton title={stepTitle} items={HELP[cat.id]} /></div>
         </div>
       </RowLayout.Provider>
     );
@@ -332,9 +375,9 @@ export default function ToolCard(p) {
     <div className="rounded-lg border border-border bg-card p-3 shadow-sm space-y-2">
       <div className="flex items-center">
         <h3 className="flex items-center gap-1.5 font-heading text-sm font-bold uppercase tracking-wide text-foreground">
-          <cat.icon className="h-4 w-4 text-secondary" /> {cat.label}
+          <cat.icon className="h-4 w-4 text-secondary" /> {stepTitle}
         </h3>
-        <HelpButton title={cat.label} items={HELP[cat.id]} />
+        <HelpButton title={stepTitle} items={HELP[cat.id]} />
       </div>
       {body}
     </div>

@@ -464,10 +464,11 @@ export default function Takeoff() {
       commit({ view: viewNow(), tool: { category: 'boundary', target: 'auto-boundary', mode: 'draw' } });
       setBoundaryAndFit(floorId, clean);
       setSelectedLeftover(null);
-      // Next step: the rooms, with Auto Room.
-      setDrawTarget(underlays[floorId]?.src ? 'auto' : 'room');
-      setMode(underlays[floorId]?.src ? 'draw' : 'select');
-      setToolCategory('draw');
+      // Stay in Outline, on Edit Boundary, so the boundary can be adjusted
+      // and inner boxes added; Next goes on to Rooms.
+      setDrawTarget('room');
+      setMode('select');
+      toast({ title: 'Boundary set', description: 'Drag its corners or sides to adjust it, add Inner Boxes for tricky rooms if you like, then Next: Rooms.' });
     } catch (err) {
       toast({ title: 'Auto Boundary failed', description: err?.message || 'Could not read the plan.', variant: 'destructive' });
     } finally {
@@ -3104,7 +3105,9 @@ export default function Takeoff() {
   const [toolCategory, setToolCategory] = useState('draw');
   // Picking a tool category from the toolbar or the Tools menu. Boundary opens
   // with Boundary Box already selected, so you can drag straight away.
-  const chooseCategory = (id) => {
+  const chooseCategory = (pick) => {
+    // (Edit's tools are in Rooms now.)
+    const id = pick === 'edit' ? 'draw' : pick;
     setToolCategory(id);
     if (id === 'boundary') {
       setActiveOpening(null);
@@ -3120,9 +3123,15 @@ export default function Takeoff() {
       setDrawTarget(hasPlan ? 'auto' : 'room');
       setMode(hasPlan ? 'draw' : 'select');
     }
-    // Edit: back to Select (keeping what's selected), so Ctrl+click picks
-    // more rooms for Combine or Subtract.
-    if (id === 'edit') {
+    // Windows & Doors: Auto Openings on, so a click on the plan adds one.
+    if (id === 'openings') {
+      setActiveOpening(null);
+      const ready = !!underlays[activeFloorId]?.src && rooms.some((r) => r.floorId === activeFloorId && !r.guide);
+      setDrawTarget(ready ? 'auto-openings' : 'room');
+      setMode(ready ? 'draw' : 'select');
+    }
+    // Export (and anything else): Select.
+    if (id === 'export' || id === 'insulation' || id === 'ducts') {
       setActiveOpening(null);
       setMode('select');
     }
@@ -3768,6 +3777,16 @@ export default function Takeoff() {
             <ToolCard
               layout="row"
               category={toolCategory}
+              onPickCategory={chooseCategory}
+              onExportDxf={() => exportDxf([activeFloorId])}
+              onExportAllDxf={() => exportDxf(floors.map((f) => f.id))}
+              exportInfo={{
+                rooms: rooms.filter((r) => r.floorId === activeFloorId && !r.guide).length,
+                openings: openings.filter((o) => rooms.some((r) => r.id === o.roomId && r.floorId === activeFloorId)).length,
+                unnamed: rooms.filter((r) => r.floorId === activeFloorId && !r.guide && /^Room \d+$/.test(r.label || '')).length,
+                guides: rooms.filter((r) => r.floorId === activeFloorId && r.guide).length,
+                leftoverSqFt,
+              }}
               mode={mode} setMode={setMode}
               activeOpening={activeOpening} setActiveOpening={setActiveOpening}
               roomSize={roomSize} setRoomSize={setRoomSize} roomSizeValid={roomSizeValid}

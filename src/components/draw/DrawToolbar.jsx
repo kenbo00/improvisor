@@ -29,14 +29,16 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from '@/components/ui/alert-dialog';
-import { TOOL_CATEGORIES } from '@/components/draw/ToolCard';
+import { TOOL_CATEGORIES, STEP_CATEGORIES } from '@/components/draw/ToolCard';
 
 // Toolbar groups. Each can be hidden from the View menu and dragged by its grip
 // to a new spot on the bar; the layout is remembered in this browser. (New,
 // Open and Save As are in the File menu only; Save is in both.)
 export const TOOLBAR_GROUPS = [
-  { id: 'plan', label: 'Plan', cats: ['plan', 'boundary'] },
-  { id: 'drawing', label: 'Drawing', cats: ['draw', 'edit', 'measure'] },
+  // The steps, in order (1 Plan › 2 Outline › 3 Rooms › 4 Windows & Doors ›
+  // 5 Export).
+  { id: 'plan', label: 'Steps', cats: STEP_CATEGORIES.map((c) => c.id) },
+  { id: 'drawing', label: 'Measure', cats: ['measure'] },
   { id: 'edit', label: 'Edit' },
   { id: 'view', label: 'Zoom & Settings' },
 ];
@@ -191,7 +193,7 @@ export default function DrawToolbar({
           on ? 'bg-secondary text-secondary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
         }`}
       >
-        <Icon className="h-4 w-4" />
+        {c.step ? <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] ${on ? 'bg-white/30' : 'bg-muted-foreground/20'}`}>{c.step}</span> : <Icon className="h-4 w-4" />}
         {!compact && <span>{c.label}</span>}
       </button>
     );
@@ -202,10 +204,10 @@ export default function DrawToolbar({
     const g = TOOLBAR_GROUPS.find((x) => x.id === id);
     switch (id) {
       case 'plan':
-        // Import | Boundary, with a divider between them.
+        // The steps, numbered, with › between them.
         return g.cats.map((cid, i) => (
           <React.Fragment key={cid}>
-            {i > 0 && <span className="mx-0.5 h-5 w-px bg-border" aria-hidden />}
+            {i > 0 && <span className="text-muted-foreground/60 text-xs" aria-hidden>›</span>}
             {catButton(TOOL_CATEGORIES.find((c) => c.id === cid))}
           </React.Fragment>
         ));
