@@ -1252,17 +1252,18 @@ export default function DrawCanvas({
       return;
     }
     if (mode === 'underlay-align' && underlay) {
-      // Clicks alternate: a point on this floor's plan, then the same point on
-      // the floor below. The first pair moves the plan; an optional second
-      // pair corrects its scale about the first point.
+      // Two clicks: a point on this floor's plan, then the same point on the
+      // floor below.
       e.stopPropagation();
       const step = alignPts.length;
       const p = step % 2 === 1 ? snapToBelow(e) : toGridFloat(e);
       const next = [...alignPts, p];
       const ft = (q) => ({ x: q.col * cellWidthFt, y: q.row * cellHeightFt });
-      if (next.length === 2) onAlignUnderlay?.({ from: ft(next[0]), to: ft(next[1]) });
-      if (next.length === 4) {
-        onAlignUnderlay?.({ anchor: ft(next[1]), from2: ft(next[2]), to2: ft(next[3]) });
+      // One pair: the plan moves so the first point lands on the second (it
+      // never rescales; the scale is set once, with Scale, and copied to the
+      // other floors' sheets).
+      if (next.length === 2) {
+        onAlignUnderlay?.({ from: ft(next[0]), to: ft(next[1]) });
         setAlignPts([]);
         return;
       }

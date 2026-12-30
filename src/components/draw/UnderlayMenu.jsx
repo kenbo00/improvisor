@@ -75,7 +75,7 @@ export function UnderlayPanel({
             {floorBelowName && (
               <button onClick={() => { setMode(mode === 'underlay-align' ? 'select' : 'underlay-align'); onDone?.(); }}
                 className={`${btn} ${align ? 'bg-secondary text-secondary-foreground' : ''}`}
-                title={`Line this plan up with ${floorBelowName}: click a corner on this plan, then the same corner on the floor below`}>
+                title={`Line this plan up with ${floorBelowName}: click a corner on this plan, then the same corner on ${floorBelowName}. It only moves the plan; its scale stays as set.`}>
                 <Layers className="h-4 w-4" /> {align ? 'Done aligning' : `Align to ${floorBelowName}`}
               </button>
             )}
@@ -84,8 +84,6 @@ export function UnderlayPanel({
                 {[
                   'Click an outside corner on this floor’s plan.',
                   `Click the same corner on ${floorBelowName}.`,
-                  'Click a far corner to match the scale too (sets this plan\u2019s scale), or Esc to finish.',
-                  `Click the same far corner on ${floorBelowName}.`,
                 ][alignStep || 0]}
               </span>
             )}
@@ -201,7 +199,7 @@ export function UnderlayPanel({
                 <button
                   onClick={() => { setMode(mode === 'underlay-align' ? 'select' : 'underlay-align'); onDone?.(); }}
                   className={`flex w-full items-center justify-center gap-1.5 rounded-md border py-1.5 text-xs hover:bg-muted ${mode === 'underlay-align' ? 'bg-secondary text-secondary-foreground' : ''}`}
-                  title={`Line this plan up with ${floorBelowName}: click a corner on this plan, then the same corner on the floor below`}
+                  title={`Line this plan up with ${floorBelowName}: click a corner on this plan, then the same corner on ${floorBelowName}. It only moves the plan; its scale stays as set.`}
                 >
                   <Layers className="h-4 w-4" /> {mode === 'underlay-align' ? 'Done aligning' : `Align to ${floorBelowName}`}
                 </button>
@@ -210,8 +208,6 @@ export function UnderlayPanel({
                     {[
                       'Click an outside corner on this floor’s plan.',
                       `Click the same corner on ${floorBelowName} (dashed outline). The plan moves into place.`,
-                      'Optional: click a far corner on this plan to check the scale, or press Esc to finish.',
-                      `Click the same far corner on ${floorBelowName}.`,
                     ][alignStep || 0]}
                   </p>
                 )}

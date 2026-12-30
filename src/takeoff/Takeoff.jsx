@@ -2864,29 +2864,28 @@ export default function Takeoff() {
     return placed;
   };
   // The job's PDF scale, kept with the drawing (and in its file): feet per
-  // point of the sheet, from the last floor whose PDF scale was set, with
-  // where that page sat. A floor whose plan was since removed still passes
-  // its scale on.
+  // point of the sheet, from the first floor whose PDF scale was set (and
+  // following that floor if its scale is set again), with where that page
+  // sat. Every sheet brought in after takes it; a floor whose plan was since
+  // removed still passes its scale on.
   const [pdfScale, setPdfScale] = useState(null);
   useEffect(() => {
     const pick = (fid) => { const u = underlays[fid]; return u?.calibrated && u.ptsPerPx && u.ftPerPx ? { fid, u } : null; };
-    const got = pick(activeFloorId) || floors.map((f) => pick(f.id)).find(Boolean);
+    const got = pdfScale?.fid ? pick(pdfScale.fid) : (pdfScale ? null : (pick(activeFloorId) || floors.map((f) => pick(f.id)).find(Boolean)));
     if (!got) return;
-    const next = { ftPerPt: got.u.ftPerPx / got.u.ptsPerPx, name: got.u.name || '', xFt: got.u.xFt, yFt: got.u.yFt, floorName: floors.find((f) => f.id === got.fid)?.name || '' };
-    setPdfScale((prev) => (prev && prev.ftPerPt === next.ftPerPt && prev.name === next.name && prev.xFt === next.xFt && prev.yFt === next.yFt && prev.floorName === next.floorName ? prev : next));
-  }, [underlays, activeFloorId, floors]);
-  // The scale to copy onto a new floor's PDF page: another floor's PDF whose
-  // scale is set, the same PDF first, then the lowest floor; else the job's
-  // kept PDF scale.
+    const next = { fid: got.fid, ftPerPt: got.u.ftPerPx / got.u.ptsPerPx, name: got.u.name || '', xFt: got.u.xFt, yFt: got.u.yFt, floorName: floors.find((f) => f.id === got.fid)?.name || '' };
+    setPdfScale((prev) => (prev && ['fid', 'ftPerPt', 'name', 'xFt', 'yFt', 'floorName'].every((k) => prev[k] === next[k]) ? prev : next));
+  }, [underlays, activeFloorId, floors]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The scale to copy onto a new floor's PDF page: the job's PDF scale (the
+  // first one set); failing that, another floor's PDF whose scale is set,
+  // the same PDF first.
   const scaleRef = (floorId, name) => {
-    const set = floors.filter((f) => f.id !== floorId).map((f) => ({ floorName: f.name || 'the other floor', u: underlays[f.id] }))
-      .filter(({ u }) => u?.calibrated && u.ptsPerPx && u.ftPerPx);
-    const found = set.find(({ u }) => u.name === name) || set[0];
-    if (found) return found;
-    if (pdfScale?.ftPerPt > 0) {
+    if (pdfScale?.ftPerPt > 0 && pdfScale.fid !== floorId) {
       return { floorName: pdfScale.floorName || 'the other floor', u: { ftPerPx: pdfScale.ftPerPt, ptsPerPx: 1, name: pdfScale.name, xFt: pdfScale.xFt, yFt: pdfScale.yFt } };
     }
-    return null;
+    const set = floors.filter((f) => f.id !== floorId).map((f) => ({ floorName: f.name || 'the other floor', u: underlays[f.id] }))
+      .filter(({ u }) => u?.calibrated && u.ptsPerPx && u.ftPerPx);
+    return set.find(({ u }) => u.name === name) || set[0] || null;
   };
   // Load a plan image or PDF page as the active floor's underlay.
   const loadUnderlayFile = async (file, page = 1) => {
@@ -3077,6 +3076,8 @@ export default function Takeoff() {
     if (from && to) {
       setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, xFt: u.xFt + (to.x - from.x), yFt: u.yFt + (to.y - from.y) } : u));
       if (cur) growGridToFit({ ...cur, xFt: cur.xFt + (to.x - from.x), yFt: cur.yFt + (to.y - from.y) });
+      setMode('select');
+      toast({ title: 'Plan lined up', description: cur?.calibrated ? 'Moved into place; its scale is unchanged.' : 'Moved into place. Its scale isn\u2019t set yet: set it with Scale (step 1).' });
       return;
     }
     if (!anchor || !from2 || !to2) return;
@@ -3436,7 +3437,7 @@ export default function Takeoff() {
     // The job's PDF scale (see pdfScale).
     const ps = d?.pdfScale;
     setPdfScale(ps && Number(ps.ftPerPt) > 0 && Number(ps.ftPerPt) < 1e3
-      ? { ftPerPt: Number(ps.ftPerPt), name: String(ps.name || '').slice(0, 300), xFt: Number(ps.xFt), yFt: Number(ps.yFt), floorName: String(ps.floorName || '').slice(0, 100) }
+      ? { fid: typeof ps.fid === 'string' ? ps.fid.slice(0, 100) : null, ftPerPt: Number(ps.ftPerPt), name: String(ps.name || '').slice(0, 300), xFt: Number(ps.xFt), yFt: Number(ps.yFt), floorName: String(ps.floorName || '').slice(0, 100) }
       : null);
     // Underlays: release the old images, rebuild from the saved image data.
     Object.values(underlaysRef.current).forEach(releaseUnderlay);
