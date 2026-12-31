@@ -2389,7 +2389,9 @@ export default function DrawCanvas({
             ? unionCentroid(room.parts)
             : { x: room.col + room.w / 2, y: room.row + room.h / 2 };
         // Room name / info text size (twice the original 13), kept within the room.
-        const labelSize = Math.min(26, room.w * CELL / 6, room.h * CELL / 3);
+        // Capped at about 11" of real size (not a fixed size in grid cells),
+        // so names read the same with small grid squares as with 1' ones.
+        const labelSize = Math.min(0.93 * CELL / (Math.min(cellWidthFt, cellHeightFt) || 1), room.w * CELL / 6, room.h * CELL / 3);
         const floorVisible = floorVisibleMap ? floorVisibleMap[room.floorId] !== false : true;
         const roomVisible = room.visible !== false;
         if (!floorVisible || !roomVisible) return null;
