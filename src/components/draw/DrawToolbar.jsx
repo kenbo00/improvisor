@@ -281,7 +281,6 @@ export default function DrawToolbar({
         { label: 'Save As…', shortcut: 'Ctrl+Shift+S', onClick: fa.onSaveAs, disabled: !fa.onSaveAs || fa.busy },
         { separator: true },
         { label: 'Export this floor to AutoCAD (DXF)…', onClick: fa.onExportDxf, disabled: !fa.onExportDxf },
-        { label: 'Export all floors to AutoCAD (DXF)…', onClick: fa.onExportAllDxf, disabled: !fa.onExportAllDxf },
         { separator: true },
         { label: 'Close drawing', onClick: fa.onClose, disabled: !fa.onClose || fa.busy },
         { label: 'Exit', onClick: fa.onExit, disabled: !fa.onExit },

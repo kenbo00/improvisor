@@ -12,7 +12,6 @@ import { useToast } from '@/components/ui/use-toast';
 import DrawToolbar from '@/components/draw/DrawToolbar';
 import { TAGLINE } from '@/components/draw/About';
 import DrawCanvas from '@/components/draw/DrawCanvas';
-import LayerManager from '@/components/draw/LayerManager';
 import WallAngleDialog from '@/components/draw/WallAngleDialog';
 import CornerAngleDialog from '@/components/draw/CornerAngleDialog';
 import { interiorAngle, setCornerAngle } from '@/lib/cornerAngle';
@@ -188,12 +187,6 @@ export default function Takeoff() {
     return all;
   });
   useEffect(() => { try { localStorage.setItem('improvisor.roomInfo', JSON.stringify(roomInfo)); } catch { /* storage unavailable */ } }, [roomInfo]);
-  // The Floor Manager pinned on the right: shown unless hidden under View
-  // (the canvas then takes its room). Remembered in this browser.
-  const [floorPanel, setFloorPanel] = useState(() => {
-    try { return localStorage.getItem('improvisor.floorPanel') !== 'off'; } catch { return true; }
-  });
-  useEffect(() => { try { localStorage.setItem('improvisor.floorPanel', floorPanel ? 'on' : 'off'); } catch { /* storage unavailable */ } }, [floorPanel]);
   // Active window/door opening type being placed (null = none). When set, the
   // canvas highlights exterior walls and drops an opening on click.
   const [activeOpening, setActiveOpening] = useState(null);
@@ -228,7 +221,7 @@ export default function Takeoff() {
   // pastes the most recently copied thing.
   const [lastCopyKind, setLastCopyKind] = useState(null);
   // Counts new projects and opened files (panels reset their view on it).
-  const [fileSeq, setFileSeq] = useState(0);
+  const [, setFileSeq] = useState(0);
   // Live room-creation drag size (cells) reported by the canvas so the toolbar
   // can show a large W×H readout while drawing a new room.
   const [dragSize, setDragSize] = useState(null);
@@ -2729,36 +2722,6 @@ export default function Takeoff() {
     setSelectedRoomIds([]);
   };
 
-  // Floors: create a new floor, delete one (and its rooms), rename, toggle
-  // visibility/expansion. Visibility and expansion are view settings, so they
-  // are NOT committed to undo history; only structural adds/deletes are.
-  const addFloor = () => {
-    const id = `floor-${floorSeq++}`;
-    const name = `FLOOR ${floors.length + 1}`;
-    // Cycle the palette so each new floor gets its own distinct color.
-    const color = FLOOR_COLOR_PALETTE[floors.length % FLOOR_COLOR_PALETTE.length];
-    // Its own undo step, so an undo takes back just this floor (and never
-    // leaves a floor's rooms behind after the floor is gone).
-    commit();
-    setFloors((prev) => [...prev, { id, name, expanded: true, visible: true, notationsVisible: true, color }]);
-    setActiveFloorId(id);
-  };
-  // Delete a floor with everything on it (the last floor can't be deleted).
-  const deleteFloor = (id) => {
-    if (floors.length <= 1) return;
-    commit();
-    setFloors((prev) => prev.filter((f) => f.id !== id));
-    setRooms((prev) => prev.filter((r) => r.floorId !== id));
-    setDimensions((prev) => prev.filter((d) => d.floorId !== id));
-    setAngleDimensions((prev) => prev.filter((a) => (a.roomId ? rooms.some((r) => r.id === a.roomId && r.floorId !== id) : a.floorId !== id)));
-    setFloorBoundaries((prev) => { const n = { ...prev }; delete n[id]; return n; });
-    delete underlayFiles.current[id];
-    setFloorUnderlay(id, null);
-    if (activeFloorId === id) {
-      const remaining = floors.filter((f) => f.id !== id);
-      if (remaining.length) setActiveFloorId(remaining[0].id);
-    }
-  };
   // Selecting a floor also makes it visible so all of its rooms show on the
   // canvas, and restores its notations so dimensions stay grabbable.
   const selectFloor = (id) => {
@@ -2999,23 +2962,7 @@ export default function Takeoff() {
     closePagePicker();
     if (file) loadUnderlayFile(file, page);
   };
-  // Pages picked for several floors at once ({ floorId: page }): each floor
-  // gets its page; the floor being worked on (or the first picked) loads last
-  // and opens for its scale. Set the scale on one and the others take it.
-  const choosePagesForFloors = async (map) => {
-    const file = pagePicker?.file;
-    closePagePicker();
-    if (!file) return;
-    const picked = floors.filter((f) => map[f.id]);
-    if (!picked.length) return;
-    const main = picked.find((f) => f.id === activeFloorId) || picked[0];
-    if (main.id !== activeFloorId) setActiveFloorId(main.id);
-    for (const f of picked) if (f.id !== main.id) await loadUnderlayFile(file, map[f.id], { floorId: f.id, quiet: true });
-    await loadUnderlayFile(file, map[main.id], { floorId: main.id });
-    if (picked.length > 1) {
-      toast({ title: `Pages loaded on ${picked.length} floors`, description: `Set the scale on ${main.name || 'this floor'}; the other floors' sheets take it. Then line each floor up with Align.` });
-    }
-  };
+
   // Reopen the page picker for the active floor's PDF.
   const changeUnderlayPage = () => {
     const file = underlayFiles.current[activeFloorId];
@@ -3091,7 +3038,7 @@ export default function Takeoff() {
       title: 'Scale set',
       description: shared
         ? `Also set on ${shared === 1 ? '1 other floor\u2019s sheet' : `${shared} other floors\u2019 sheets`}. Line each floor up with Align, then Next: Outline.`
-        : 'Line the sheet up with Align if needed, then Next: Outline.',
+        : 'Next: Outline, when you\u2019re ready.',
     });
   };
   // Scale the plan from a paper scale (e.g. 1/4" = 1') instead of a measured line.
@@ -3102,6 +3049,8 @@ export default function Takeoff() {
     if (centred) u = centred;
     setFloorUnderlay(activeFloorId, u);
     if (!centred) growGridToFit(u);
+    // (The Scale tool, open since the plan loaded, is done with.)
+    if (mode === 'calibrate') setMode('select');
     nextAfterScale(shareScale(u));
   };
   // Move the active floor's plan to a new position (feet).
@@ -3180,10 +3129,6 @@ export default function Takeoff() {
     }
     setMode('select');
   };
-  // The floor directly below the active one (floors run bottom → top).
-  const activeFloorIdx = floors.findIndex((f) => f.id === activeFloorId);
-  // (The lowest floor, a basement, lines up with the floor above it.)
-  const floorBelow = activeFloorIdx > 0 ? floors[activeFloorIdx - 1] : activeFloorIdx === 0 && floors.length > 1 ? floors[1] : null;
   // Remove the active floor's plan underlay.
   // Undo brings it back: the picture is kept, not released, and the undo
   // step carries it.
@@ -3211,35 +3156,6 @@ export default function Takeoff() {
     setUnderlays((prev) => { const n = { ...prev }; delete n[floorId]; return n; });
   };
 
-  // Rename a floor.
-  const renameFloor = (id, name) => setFloors((prev) => prev.map((f) => (f.id === id ? { ...f, name } : f)));
-  // Set a floor's color (used by the Floor Manager swatch) so each floor's
-  // rooms render in a distinct color on the canvas.
-  const setFloorColor = (id, color) => setFloors((prev) => prev.map((f) => (f.id === id ? { ...f, color } : f)));
-  // Turning a floor off also hides its notations, so the NOTATIONS checkbox
-  // follows the floor visibility. Turning it back on restores the notations
-  // so dimensions on that floor can be grabbed and moved again.
-  const toggleFloorVisible = (id) => setFloors((prev) => prev.map((f) => {
-    if (f.id !== id) return f;
-    const next = !f.visible;
-    return { ...f, visible: next, notationsVisible: next ? true : false };
-  }));
-  // Show or hide a floor's dimensions and notes.
-  const toggleFloorNotations = (id) => setFloors((prev) => prev.map((f) => (f.id === id ? { ...f, notationsVisible: !f.notationsVisible } : f)));
-  // Expand or collapse a floor in the Floor Manager.
-  const toggleFloorExpanded = (id) => setFloors((prev) => prev.map((f) => (f.id === id ? { ...f, expanded: !f.expanded } : f)));
-  // Toggle a single room's visibility on the canvas (Layer Manager checkbox),
-  // without affecting the rest of its floor's rooms.
-  const toggleRoomVisible = (id) => setRooms((prev) => prev.map((r) => (r.id === id ? { ...r, visible: r.visible === false ? true : false } : r)));
-  // Toggle a single room's lock so it can't be dragged or reshaped. A floor-
-  // level lock overrides this, but per-room locks persist independently.
-  // Toggle a floor's lock; locking a floor pins every room on it at once.
-  // Tick or untick a room (or a whole floor) as conditioned space.
-  const toggleRoomConditioned = (id) => { commit(); setRooms((prev) => prev.map((r) => (r.id === id ? { ...r, unconditioned: !r.unconditioned } : r))); };
-  const toggleFloorConditioned = (id) => { commit(); setFloors((prev) => prev.map((f) => (f.id === id ? { ...f, unconditioned: !f.unconditioned } : f))); };
-  const toggleFloorLocked = (id) => setFloors((prev) => prev.map((f) => (f.id === id ? { ...f, locked: !f.locked } : f)));
-  // Floors dragged into a new order in the Floor Manager.
-  const reorderFloors = (next) => setFloors(next);
 
   // The plan's place on each floor and the grid size (what Auto Boundary's fit changes).
   const viewNow = () => ({
@@ -3915,8 +3831,6 @@ export default function Takeoff() {
 
       <DrawToolbar
         getJobMs={() => jobTimeRef.current.activeMs}
-        floorPanel={floorPanel}
-        setFloorPanel={setFloorPanel}
         fileName={fileName}
         unsaved={dirty}
         fileActions={{
@@ -3927,7 +3841,7 @@ export default function Takeoff() {
           onClose: closeDrawing,
           onExit: exitApp,
           onExportDxf: () => exportDxf([activeFloorId]),
-          onExportAllDxf: () => exportDxf(floors.map((f) => f.id)),
+
           busy: fileBusy,
         }}
         gridSettings={{
@@ -3976,9 +3890,6 @@ export default function Takeoff() {
         loading={!!pagePicker?.loading}
         currentPage={activeUnderlay && pagePicker && activeUnderlay.name === pagePicker.file?.name ? activeUnderlay.page : null}
         onPick={choosePage}
-        floors={floors}
-        activeFloorId={activeFloorId}
-        onPickFloors={choosePagesForFloors}
         onCancel={closePagePicker}
       />
       <SimpleModal open={askRemoveBoundary} onClose={() => setAskRemoveBoundary(false)} className="max-w-md">
@@ -4036,7 +3947,6 @@ export default function Takeoff() {
               category={toolCategory}
               onPickCategory={chooseCategory}
               onExportDxf={() => exportDxf([activeFloorId])}
-              onExportAllDxf={() => exportDxf(floors.map((f) => f.id))}
               exportInfo={{
                 rooms: rooms.filter((r) => r.floorId === activeFloorId && !r.guide).length,
                 openings: openings.filter((o) => rooms.some((r) => r.id === o.roomId && r.floorId === activeFloorId)).length,
@@ -4074,13 +3984,19 @@ export default function Takeoff() {
                 onStartCalibrate: () => {
                   calAxisRef.current = 'x';
                   setUnderlayError(null);
-                  toast({ title: 'Set the scale', description: 'Click both ends of the longest dimension you can find on this sheet, then type its length. The sheet resizes to match; the job\u2019s scale follows it if this is the sheet it came from.' });
+                  toast({ title: 'Set the scale', description: 'Click both ends of the longest dimension you can find on this sheet, then type its length. The sheet resizes to match.' });
                 },
                 onPaperScale: applyUnderlayPaperScale,
                 onSetOpacity: (v) => setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, opacity: v } : u)),
                 onToggleVisible: () => setFloorUnderlay(activeFloorId, (u) => (u ? { ...u, visible: !u.visible } : u)),
                 onRemove: removeUnderlay,
-                floorBelowName: floorBelow?.name || null,
+                // One floor at a time: no lining up with another floor.
+                floorBelowName: null,
+                // A job saved with several floors (from before one floor at a
+                // time): a list to switch between them.
+                floorChoices: floors.length > 1 ? floors.map((f) => ({ id: f.id, name: f.name })) : null,
+                activeFloorId,
+                onSelectFloor: selectFloor,
                 alignStep,
               }}
             />
@@ -4238,30 +4154,6 @@ export default function Takeoff() {
         />
         </CanvasScroller>
         </div>
-        {/* The Floor Manager, pinned on the right, as wide as the left column. */}
-  {floorPanel && <LayerManager
-            floors={floors}
-            rooms={rooms}
-            activeFloorId={activeFloorId}
-            selectedRoomId={selectedRoomId}
-            onAddFloor={addFloor}
-            onDeleteFloor={deleteFloor}
-            onRenameFloor={renameFloor}
-            onSetActiveFloor={selectFloor}
-            onToggleFloorVisible={toggleFloorVisible}
-            onToggleFloorExpanded={toggleFloorExpanded}
-            onToggleFloorNotations={toggleFloorNotations}
-            onToggleRoomVisible={toggleRoomVisible}
-              onToggleFloorLocked={toggleFloorLocked}
-            onToggleRoomConditioned={toggleRoomConditioned}
-            onToggleFloorConditioned={toggleFloorConditioned}
-            onReorderFloors={reorderFloors}
-            onSelectRoom={selectRoom}
-            onRenameRoom={renameRoom}
-            onSetFloorColor={setFloorColor}
-            docked
-            resetKey={fileSeq}
-          />}
       </div>
 
       <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">

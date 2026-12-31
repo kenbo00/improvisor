@@ -188,7 +188,7 @@ export default function ToolCard(p) {
     underlayProps,
     drawTarget = 'room', setDrawTarget, hasBoundary, leftoverCount = 0, leftoverSqFt = 0, leftoverSelected,
     onLeftoverToRooms, onRemoveBoundary, hasUnderlay = false, autoBusy = false,
-    onAutoScan, onPickCategory, exportInfo, onExportDxf, onExportAllDxf,
+    onAutoScan, onPickCategory, exportInfo, onExportDxf,
   } = p;
   // Room tools and boundary tools share the two drawing modes; drawTarget
   // says which one the next shape becomes.
@@ -324,8 +324,7 @@ export default function ToolCard(p) {
       body = (
         <>
           <Grid>
-            <Tile icon={FileText} label="DXF (this floor)" disabled={!onExportDxf || !x.rooms} onClick={onExportDxf} title="Save this floor as a DXF for Wrightsoft or AutoCAD" />
-            <Tile icon={FileText} label="DXF (all floors)" disabled={!onExportAllDxf || !x.rooms} onClick={onExportAllDxf} title="Save every floor as DXF files" />
+            <Tile icon={FileText} label="Export DXF" disabled={!onExportDxf || !x.rooms} onClick={onExportDxf} title="Save the drawing as a DXF for Wrightsoft or AutoCAD" />
           </Grid>
           <Hint>{[
             `${x.rooms || 0} room${x.rooms === 1 ? '' : 's'}, ${x.openings || 0} window${x.openings === 1 ? '' : 's'}/door${x.openings === 1 ? '' : 's'}`,

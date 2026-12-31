@@ -17,6 +17,7 @@ import { PAPER_SCALES, fmtFeet } from '@/lib/planUnderlay';
 export function UnderlayPanel({
   underlay, floorName, busy, error,
   onLoadFile, onChangePage, onStartCalibrate, onStartCalibrateY, onPaperScale,
+  floorChoices = null, activeFloorId = null, onSelectFloor,
   onSetOpacity, onToggleVisible, onRemove, mode, setMode, onDone,
   floorBelowName = null, alignStep = null, row = false,
 }) {
@@ -36,6 +37,12 @@ export function UnderlayPanel({
     return (
       <div className="flex shrink-0 items-center gap-1.5 text-xs">
         <input ref={fileRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" className="hidden" onChange={onFile} />
+        {floorChoices && onSelectFloor && (
+          <select value={activeFloorId || ''} onChange={(e) => onSelectFloor(e.target.value)}
+            className="h-7 rounded-md border bg-white px-1.5 text-[12px]" title="This job was saved with several floors: pick the one to work on and export">
+            {floorChoices.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+        )}
         {busy && <span className="text-muted-foreground">Loading…</span>}
         {error && <span className="max-w-xs truncate rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-red-600" title={error}>{error}</span>}
         {!has ? (
