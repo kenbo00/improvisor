@@ -2844,9 +2844,10 @@ export default function DrawCanvas({
         const cx = A.col + op.t * (B.col - A.col);
         const cy = A.row + op.t * (B.row - A.row);
         const sel = selectedOpeningId === op.id || selectedOpeningIds.includes(op.id);
-        // Windows blue, doors brown-orange (as in the DXF), selected bright
-        // orange; drawn a steady thickness on screen at any zoom.
-        const stroke = sel ? '#f97316' : op.type === 'window' ? '#1d4ed8' : '#b45309';
+        // Windows bright yellow (they stand out on the dark walls), doors
+        // brown-orange, selected bright orange; drawn a steady thickness on
+        // screen at any zoom.
+        const stroke = sel ? '#f97316' : op.type === 'window' ? '#facc15' : '#b45309';
         const interactive = mode === 'select';
         if (op.type === 'window') {
           // Wall-break symbol sized to the window's width: at 12" per cell a
