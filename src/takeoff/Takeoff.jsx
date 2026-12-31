@@ -106,6 +106,10 @@ function findDimLoop(dims) {
 // another room or out of the boundary.
 const ROOMS_STOP_ROOMS = true;
 
+// The grid every start, new drawing and opened file begins with: 6" squares,
+// 6" snap, snap off.
+const GRID_START = { cellFt: 0.5, snapFt: 0.5, snapOn: false };
+
 // Room fields from older drawings that this app doesn't use (equipment and
 // heat-loss settings): dropped when a drawing is opened.
 const OLD_ROOM_FIELDS = new Set([
@@ -154,18 +158,20 @@ export default function Takeoff() {
   // Angles picked by a Select box (several at once).
   const [selectedAngleDimensionIds, setSelectedAngleDimensionIds] = useState([]);
   // The grid starts at 6" cells, snapping to 6" (unless this user saved their own).
-  const [cellWidthFt, setCellWidthFt] = useState(savedGrid?.cellWidthFt ?? 0.5);
-  const [cellHeightFt, setCellHeightFt] = useState(savedGrid?.cellHeightFt ?? 0.5);
+  // Every start, new drawing and opened file uses the standard grid: 6"
+  // squares, 6" snap, snap off (GRID_START).
+  const [cellWidthFt, setCellWidthFt] = useState(GRID_START.cellFt);
+  const [cellHeightFt, setCellHeightFt] = useState(GRID_START.cellFt);
   // Snap resolution is independent of the visual grid; persisted per user so a
   // chosen snap (e.g. 6") sticks across sessions and projects.
-  const [snapWidthFt, setSnapWidthFt] = useState(savedGrid?.snapWidthFt ?? 0.5);
-  const [snapHeightFt, setSnapHeightFt] = useState(savedGrid?.snapHeightFt ?? 0.5);
+  const [snapWidthFt, setSnapWidthFt] = useState(GRID_START.snapFt);
+  const [snapHeightFt, setSnapHeightFt] = useState(GRID_START.snapFt);
   // A fresh canvas is 100 × 100; it grows when a plan needs more room, and an
   // opened drawing brings its own size.
   // (100 ft across at the starting cell size.)
-  const [gridCols, setGridCols] = useState(() => Math.max(DEFAULT_GRID, Math.ceil(DEFAULT_CANVAS_FT / (savedGrid?.cellWidthFt ?? 0.5))));
-  const [gridRows, setGridRows] = useState(() => Math.max(DEFAULT_GRID, Math.ceil(DEFAULT_CANVAS_FT / (savedGrid?.cellHeightFt ?? 0.5))));
-  const [snapToGrid, setSnapToGrid] = useState(savedGrid?.snapToGrid ?? true);
+  const [gridCols, setGridCols] = useState(() => Math.max(DEFAULT_GRID, Math.ceil(DEFAULT_CANVAS_FT / GRID_START.cellFt)));
+  const [gridRows, setGridRows] = useState(() => Math.max(DEFAULT_GRID, Math.ceil(DEFAULT_CANVAS_FT / GRID_START.cellFt)));
+  const [snapToGrid, setSnapToGrid] = useState(GRID_START.snapOn);
   const [gridOn, setGridOn] = useState(savedGrid?.gridOn ?? true);
   const [zoom, setZoom] = useState(1);
   // Bumped when a file is opened, so the canvas fits the whole drawing.
@@ -3408,33 +3414,50 @@ export default function Takeoff() {
       maxSeq((d.angleDimensions || []).map((o) => o.id), 'ang-'),
     ) + 1;
     setProjectInfo(projectFields(d.project));
+    // The drawing comes onto the standard grid (GRID_START): what it holds in
+    // grid cells is rescaled to keep its real size. (A drawing saved before
+    // the grid size was kept in the file was drawn on 1 ft cells.)
+    const kx = (g.cellWidthFt || 1) / GRID_START.cellFt, ky = (g.cellHeightFt || 1) / GRID_START.cellFt;
+    const sp = (q) => ({ ...q, col: q.col * kx, row: q.row * ky });
+    const sr = (r) => ({ ...r, col: r.col * kx, row: r.row * ky, w: r.w * kx, h: r.h * ky });
+    const onGrid = (r) => ({
+      ...sr(r),
+      ...(Array.isArray(r.polyPts) ? { polyPts: r.polyPts.map(sp) } : {}),
+      ...(Array.isArray(r.parts) ? { parts: r.parts.map(sr) } : {}),
+    });
     // Drawings made by older versions (or by the load program this app grew
     // out of) can carry equipment and heat-loss settings on their rooms;
     // only the plan itself is kept.
     setRooms((d.rooms || []).map((room) => {
       const r = Object.fromEntries(Object.entries(room).filter(([k]) => !OLD_ROOM_FIELDS.has(k)));
-      return Array.isArray(r.parts) ? { ...r, parts: r.parts.map((pt) => Object.fromEntries(Object.entries(pt).filter(([k]) => !OLD_ROOM_FIELDS.has(k)))) } : r;
+      return onGrid(Array.isArray(r.parts) ? { ...r, parts: r.parts.map((pt) => Object.fromEntries(Object.entries(pt).filter(([k]) => !OLD_ROOM_FIELDS.has(k)))) } : r);
     }));
     // Older files carry window and door heat-loss values: dropped here.
     setOpenings((d.openings || []).map(({ uFactor, shgc, ...o }) => o));
-    setDimensions(d.dimensions || []);
+    setDimensions((d.dimensions || []).map((dm) => ({ ...dm, x1: dm.x1 * kx, y1: dm.y1 * ky, x2: dm.x2 * kx, y2: dm.y2 * ky })));
     setPlanLog(d.planLog || {});
     jobTimeRef.current = { activeMs: Number(d.jobTime?.activeMs) || 0 };
-    setAngleDimensions(d.angleDimensions || []);
+    const spq = (q) => (q && typeof q.col === 'number' ? sp(q) : q);
+    setAngleDimensions((d.angleDimensions || []).map((a) => (a.v ? {
+      ...a, v: spq(a.v), a: spq(a.a), b: spq(a.b),
+      ...(a.l1 ? { l1: { a: spq(a.l1.a), b: spq(a.l1.b) } } : {}),
+      ...(a.l2 ? { l2: { a: spq(a.l2.a), b: spq(a.l2.b) } } : {}),
+      ...(typeof a.r === 'number' ? { r: a.r * kx } : {}),
+    } : a)));
     // Old files kept heat-loss room defaults on each floor: not used here.
     setFloors(fl.map(({ defaults, ...f }) => f));
-    setFloorBoundaries(d.floorBoundaries && typeof d.floorBoundaries === 'object' ? d.floorBoundaries : {});
+    setFloorBoundaries(d.floorBoundaries && typeof d.floorBoundaries === 'object'
+      ? Object.fromEntries(Object.entries(d.floorBoundaries).map(([fid, polys]) => [fid, (polys || []).map((poly) => poly.map(sp))]))
+      : {});
     setSelectedLeftover(null);
     setActiveFloorId(fl.some((f) => f.id === d.activeFloorId) ? d.activeFloorId : fl[0].id);
-    // A drawing saved before the grid size was kept in the file was drawn on
-    // 1 ft cells (the old starting size).
-    setCellWidthFt(g.cellWidthFt || 1);
-    setCellHeightFt(g.cellHeightFt || 1);
-    setSnapWidthFt(g.snapWidthFt || g.cellWidthFt || 1);
-    setSnapHeightFt(g.snapHeightFt || g.cellHeightFt || 1);
-    if (g.gridCols) setGridCols(g.gridCols);
-    if (g.gridRows) setGridRows(g.gridRows);
-    if (typeof g.snapToGrid === 'boolean') setSnapToGrid(g.snapToGrid);
+    setCellWidthFt(GRID_START.cellFt);
+    setCellHeightFt(GRID_START.cellFt);
+    setSnapWidthFt(GRID_START.snapFt);
+    setSnapHeightFt(GRID_START.snapFt);
+    setGridCols(Math.min(1000, Math.max(DEFAULT_GRID, Math.ceil((g.gridCols || DEFAULT_GRID) * kx))));
+    setGridRows(Math.min(1000, Math.max(DEFAULT_GRID, Math.ceil((g.gridRows || DEFAULT_GRID) * ky))));
+    setSnapToGrid(GRID_START.snapOn);
     if (typeof g.gridOn === 'boolean') setGridOn(g.gridOn);
     // The job's PDF scale (see pdfScale).
     const ps = d?.pdfScale;
@@ -3468,7 +3491,7 @@ export default function Takeoff() {
 
   // A blank drawing, keeping the grid and snap settings.
   const resetDrawing = () => {
-    applySnapshot({ grid: { cellWidthFt, cellHeightFt, snapWidthFt, snapHeightFt, gridCols: Math.max(DEFAULT_GRID, Math.ceil(DEFAULT_CANVAS_FT / cellWidthFt)), gridRows: Math.max(DEFAULT_GRID, Math.ceil(DEFAULT_CANVAS_FT / cellHeightFt)), snapToGrid, gridOn } }, {});
+    applySnapshot({ grid: { cellWidthFt: GRID_START.cellFt, cellHeightFt: GRID_START.cellFt, gridCols: Math.max(DEFAULT_GRID, Math.ceil(DEFAULT_CANVAS_FT / GRID_START.cellFt)), gridRows: Math.max(DEFAULT_GRID, Math.ceil(DEFAULT_CANVAS_FT / GRID_START.cellFt)), gridOn } }, {});
     setZoom(1);
     fileHandleRef.current = null;
     setFileName(null);
