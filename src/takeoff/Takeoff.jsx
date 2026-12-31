@@ -1236,7 +1236,10 @@ export default function Takeoff() {
     // Allow rooms to overlap on the same floor so a room can be drawn inside
     // another (e.g. a closet inside a bedroom). Rooms on other floors already
     // overlap freely.
-    const fit = fitAroundExisting(snapToWalls([{ col, row }, { col: col + w, row }, { col: col + w, row: row + h }, { col, row: row + h }]));
+    // An inner boundary is a free box, just where it's drawn (no snap to
+    // walls, and it may overlap rooms).
+    const rawBox = [{ col, row }, { col: col + w, row }, { col: col + w, row: row + h }, { col, row: row + h }];
+    const fit = drawingInner ? { pts: rawBox, inside: false } : fitAroundExisting(snapToWalls(rawBox));
     if (!fit.pts) { toast({ title: 'That area is already rooms', description: 'The rooms already drawn there cover it.' }); return; }
     const pts = fit.pts;
     const cs = pts.map((p) => p.col), rs = pts.map((p) => p.row);
@@ -4085,6 +4088,7 @@ export default function Takeoff() {
           onRenameRoom={renameRoom}
           onAddWallRoom={addWallRoom}
           drawingBoundary={drawTarget === 'boundary' && !drawingInner}
+          freeDraw={mode === 'draw' && drawingInner}
           drawTarget={drawTarget}
           floorBoundaries={floorBoundaries}
           editBoundary={toolCategory === 'boundary'}

@@ -111,6 +111,8 @@ export default function DrawCanvas({
   onAlignUnderlay, onAlignStep,
   placeRoomSize = null, onRoomSizePlaced, drawTarget = null, canvasShift = null, boundaryStopFloorId = null, alignGuides = [], onDrawExtent,
   drawingBoundary = false, floorBoundaries = {}, leftoverByFloor = {},
+  // A box drawn freely (an inner boundary): no snap to the grid or to walls.
+  freeDraw = false,
   editBoundary = false, onEditBoundary, onBoundaryEditStart, onBoundaryEditEnd = null, onWallDragEnd = null, onRescaleBoundarySide = null,
   roomInfo = {},
   selectedLeftover = null, onSelectLeftover,
@@ -580,6 +582,9 @@ export default function DrawCanvas({
 
   // Drawing snap: lock onto a nearby boundary/room corner, else line up with
   // nearby walls (x and y separately), else the grid.
+  // The point a drawn box goes to: snapped (smartSnap), or exactly at the
+  // pointer when drawing freely.
+  const drawPoint = (e) => (freeDraw ? { ...toGridFloat(e), snapped: null } : smartSnap(e));
   const smartSnap = (e, excludeIds = []) => {
     const raw = toGridFloat(e);
     const base = toGrid(e);
@@ -1048,7 +1053,7 @@ export default function DrawCanvas({
       return;
     }
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* non-real pointer */ }
-    const sp = smartSnap(e);
+    const sp = drawPoint(e);
     updateSnapHint(sp);
     setDrag({ startCol: sp.col, startRow: sp.row, col: sp.col, row: sp.row });
   };
@@ -1651,13 +1656,13 @@ export default function DrawCanvas({
     }
     if (!drag) {
       if (mode === 'draw') {
-        const sp = smartSnap(e);
+        const sp = drawPoint(e);
         updateSnapHint(sp);
         if (placeRoomSize) setPlaceAt({ col: sp.col, row: sp.row });
       }
       return;
     }
-    const sp = smartSnap(e);
+    const sp = drawPoint(e);
     updateSnapHint(sp);
     const snapped = { ...drag, col: sp.col, row: sp.row };
     setDrag(snapped);
