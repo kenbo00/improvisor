@@ -30,6 +30,16 @@ const polyPath = (pts, cell) => {
   return `M ${m[0]} L ${m.slice(1).join(' ')} Z`;
 };
 
+// A wall color: the floor's color made dark (or dark blue), so walls read
+// clearly over the plan.
+function darkWall(c) {
+  const m = /^#([0-9a-f]{6})$/i.exec(c || '');
+  if (!m) return '#1e3a8a';
+  const n = parseInt(m[1], 16);
+  const ch = (sh) => Math.round(((n >> sh) & 255) * 0.5).toString(16).padStart(2, '0');
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
+}
+
 // Area-weighted centroid of a polygon, for label placement.
 const polyCentroid = (pts) => {
   let area = 0, cx = 0, cy = 0;
@@ -2366,8 +2376,10 @@ export default function DrawCanvas({
         const fillOpacity = white ? 1 : (selected ? 0.3 : 0.1);
         // An inner boundary (a guide for Auto Scan): an orange dashed outline.
         const guide = !!room.guide;
-        const strokeColor = selected ? 'hsl(var(--accent))' : guide ? '#ea580c' : (fc || 'hsl(var(--secondary))');
-        const strokeW = selected ? 3 : 2;
+        // Walls: dark and a steady thickness on screen at any zoom, so they
+        // stand out over the plan.
+        const strokeColor = selected ? 'hsl(var(--accent))' : guide ? '#ea580c' : darkWall(fc);
+        const strokeW = selected ? 3.5 : 2.5;
         const dash = guide ? '10 6' : undefined;
         const hasParts = Array.isArray(room.parts) && room.parts.length > 1;
         const hasPoly = Array.isArray(room.polyPts) && room.polyPts.length >= 3;
@@ -2423,6 +2435,7 @@ export default function DrawCanvas({
                 fillOpacity={fillOpacity}
                 stroke={strokeColor}
                 strokeWidth={strokeW}
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray={dash}
                 strokeLinejoin="miter"
               />
@@ -2433,6 +2446,7 @@ export default function DrawCanvas({
                 fillOpacity={fillOpacity}
                 stroke={strokeColor}
                 strokeWidth={strokeW}
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray={dash}
                 strokeLinejoin="miter"
                 fillRule="evenodd"
@@ -2445,6 +2459,7 @@ export default function DrawCanvas({
                 fillOpacity={fillOpacity}
                 stroke={strokeColor}
                 strokeWidth={strokeW}
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray={dash}
               />
             )}
@@ -2829,7 +2844,9 @@ export default function DrawCanvas({
         const cx = A.col + op.t * (B.col - A.col);
         const cy = A.row + op.t * (B.row - A.row);
         const sel = selectedOpeningId === op.id || selectedOpeningIds.includes(op.id);
-        const stroke = sel ? '#f97316' : 'hsl(var(--foreground))';
+        // Windows blue, doors brown-orange (as in the DXF), selected bright
+        // orange; drawn a steady thickness on screen at any zoom.
+        const stroke = sel ? '#f97316' : op.type === 'window' ? '#1d4ed8' : '#b45309';
         const interactive = mode === 'select';
         if (op.type === 'window') {
           // Wall-break symbol sized to the window's width: at 12" per cell a
@@ -2853,8 +2870,8 @@ export default function DrawCanvas({
             >
               <polygon points={`${X(c1)},${Y(c1)} ${X(c2)},${Y(c2)} ${X(c3)},${Y(c3)} ${X(c4)},${Y(c4)}`}
                 fill="hsl(var(--card))" stroke="none" />
-              <line x1={X(c1)} y1={Y(c1)} x2={X(c2)} y2={Y(c2)} stroke={stroke} strokeWidth={sel ? 2 : 1.5} />
-              <line x1={X(c4)} y1={Y(c4)} x2={X(c3)} y2={Y(c3)} stroke={stroke} strokeWidth={sel ? 2 : 1.5} />
+              <line x1={X(c1)} y1={Y(c1)} x2={X(c2)} y2={Y(c2)} stroke={stroke} strokeWidth={sel ? 3.0 : 2.5} vectorEffect="non-scaling-stroke" />
+              <line x1={X(c4)} y1={Y(c4)} x2={X(c3)} y2={Y(c3)} stroke={stroke} strokeWidth={sel ? 3.0 : 2.5} vectorEffect="non-scaling-stroke" />
               {sel && interactive && openingEndHandles(op, corner(-halfAlong, 0), corner(halfAlong, 0), X, Y)}
             </g>
           );
@@ -2899,9 +2916,9 @@ export default function DrawCanvas({
           doorContent = (
             <>
               <line x1={dX(g1)} y1={dY(g1)} x2={dX(g2)} y2={dY(g2)} stroke="hsl(var(--card))" strokeWidth={6} />
-              <line x1={dX(g1)} y1={dY(g1)} x2={dX(g2)} y2={dY(g2)} stroke={stroke} strokeWidth={sel ? 1.5 : 1} strokeDasharray="4 3" />
-              <line x1={dX(j1a)} y1={dY(j1a)} x2={dX(j1b)} y2={dY(j1b)} stroke={stroke} strokeWidth={sel ? 2.5 : 2} />
-              <line x1={dX(j2a)} y1={dY(j2a)} x2={dX(j2b)} y2={dY(j2b)} stroke={stroke} strokeWidth={sel ? 2.5 : 2} />
+              <line x1={dX(g1)} y1={dY(g1)} x2={dX(g2)} y2={dY(g2)} stroke={stroke} strokeWidth={sel ? 2.5 : 2.0} vectorEffect="non-scaling-stroke" strokeDasharray="4 3" />
+              <line x1={dX(j1a)} y1={dY(j1a)} x2={dX(j1b)} y2={dY(j1b)} stroke={stroke} strokeWidth={sel ? 3.5 : 3.0} vectorEffect="non-scaling-stroke" />
+              <line x1={dX(j2a)} y1={dY(j2a)} x2={dX(j2b)} y2={dY(j2b)} stroke={stroke} strokeWidth={sel ? 3.5 : 3.0} vectorEffect="non-scaling-stroke" />
             </>
           );
         } else if (op.doorType === 'garage') {
@@ -2912,7 +2929,7 @@ export default function DrawCanvas({
           doorContent = (
             <>
               <line x1={dX(g1)} y1={dY(g1)} x2={dX(g2)} y2={dY(g2)} stroke="hsl(var(--card))" strokeWidth={6} />
-              <line x1={dX(g1)} y1={dY(g1)} x2={dX(g2)} y2={dY(g2)} stroke={stroke} strokeWidth={sel ? 2.5 : 2} />
+              <line x1={dX(g1)} y1={dY(g1)} x2={dX(g2)} y2={dY(g2)} stroke={stroke} strokeWidth={sel ? 3.5 : 3.0} vectorEffect="non-scaling-stroke" />
             </>
           );
         } else if (op.doorType === 'double') {
@@ -2928,11 +2945,11 @@ export default function DrawCanvas({
             <>
               <line x1={dX(leftHinge)} y1={dY(leftHinge)} x2={dX(rightHinge)} y2={dY(rightHinge)} stroke="hsl(var(--card))" strokeWidth={6} />
               <path d={`M ${dX(center)} ${dY(center)} A ${halfR} ${halfR} 0 0 ${arcSweep(leftHinge, center, leftTip)} ${dX(leftTip)} ${dY(leftTip)}`}
-                fill="none" stroke={stroke} strokeWidth={sel ? 1.5 : 1} />
+                fill="none" stroke={stroke} strokeWidth={sel ? 2.5 : 2.0} vectorEffect="non-scaling-stroke" />
               <path d={`M ${dX(center)} ${dY(center)} A ${halfR} ${halfR} 0 0 ${arcSweep(rightHinge, center, rightTip)} ${dX(rightTip)} ${dY(rightTip)}`}
-                fill="none" stroke={stroke} strokeWidth={sel ? 1.5 : 1} />
-              <line x1={dX(leftHinge)} y1={dY(leftHinge)} x2={dX(leftTip)} y2={dY(leftTip)} stroke={stroke} strokeWidth={sel ? 2 : 1.5} />
-              <line x1={dX(rightHinge)} y1={dY(rightHinge)} x2={dX(rightTip)} y2={dY(rightTip)} stroke={stroke} strokeWidth={sel ? 2 : 1.5} />
+                fill="none" stroke={stroke} strokeWidth={sel ? 2.5 : 2.0} vectorEffect="non-scaling-stroke" />
+              <line x1={dX(leftHinge)} y1={dY(leftHinge)} x2={dX(leftTip)} y2={dY(leftTip)} stroke={stroke} strokeWidth={sel ? 3.0 : 2.5} vectorEffect="non-scaling-stroke" />
+              <line x1={dX(rightHinge)} y1={dY(rightHinge)} x2={dX(rightTip)} y2={dY(rightTip)} stroke={stroke} strokeWidth={sel ? 3.0 : 2.5} vectorEffect="non-scaling-stroke" />
             </>
           );
         } else if (op.doorType === 'sliding') {
@@ -2947,8 +2964,8 @@ export default function DrawCanvas({
           doorContent = (
             <>
               <line x1={dX(onWallP(-dHalf))} y1={dY(onWallP(-dHalf))} x2={dX(onWallP(dHalf))} y2={dY(onWallP(dHalf))} stroke="hsl(var(--card))" strokeWidth={6} />
-              <line x1={dX(lp1)} y1={dY(lp1)} x2={dX(lp2)} y2={dY(lp2)} stroke={stroke} strokeWidth={sel ? 2 : 1.5} />
-              <line x1={dX(rp1)} y1={dY(rp1)} x2={dX(rp2)} y2={dY(rp2)} stroke={stroke} strokeWidth={sel ? 2 : 1.5} />
+              <line x1={dX(lp1)} y1={dY(lp1)} x2={dX(lp2)} y2={dY(lp2)} stroke={stroke} strokeWidth={sel ? 3.0 : 2.5} vectorEffect="non-scaling-stroke" />
+              <line x1={dX(rp1)} y1={dY(rp1)} x2={dX(rp2)} y2={dY(rp2)} stroke={stroke} strokeWidth={sel ? 3.0 : 2.5} vectorEffect="non-scaling-stroke" />
             </>
           );
         } else {
@@ -2963,8 +2980,8 @@ export default function DrawCanvas({
             <>
               <line x1={dX(dFree)} y1={dY(dFree)} x2={dX(dHinge)} y2={dY(dHinge)} stroke="hsl(var(--card))" strokeWidth={6} />
               <path d={`M ${dX(dFree)} ${dY(dFree)} A ${dR} ${dR} 0 0 ${arcSweep(dHinge, dFree, dTip)} ${dX(dTip)} ${dY(dTip)}`}
-                fill="none" stroke={stroke} strokeWidth={sel ? 1.5 : 1} />
-              <line x1={dX(dHinge)} y1={dY(dHinge)} x2={dX(dTip)} y2={dY(dTip)} stroke={stroke} strokeWidth={sel ? 2 : 1.5} />
+                fill="none" stroke={stroke} strokeWidth={sel ? 2.5 : 2.0} vectorEffect="non-scaling-stroke" />
+              <line x1={dX(dHinge)} y1={dY(dHinge)} x2={dX(dTip)} y2={dY(dTip)} stroke={stroke} strokeWidth={sel ? 3.0 : 2.5} vectorEffect="non-scaling-stroke" />
             </>
           );
         }
