@@ -102,9 +102,9 @@ function findDimLoop(dims) {
 }
 
 // Whether moving or stretching a room stops at the walls of the other rooms on
-// its floor. Off for now: rooms move and stretch freely (the floor boundary
-// still stops them).
-const ROOMS_STOP_ROOMS = false;
+// its floor (and the floor's boundary): on, so a room can't be pushed into
+// another room or out of the boundary.
+const ROOMS_STOP_ROOMS = true;
 
 // Room fields from older drawings that this app doesn't use (equipment and
 // heat-loss settings): dropped when a drawing is opened.
@@ -1830,11 +1830,11 @@ export default function Takeoff() {
   // their walls, and slides along them: returns the share of (dCol, dRow)
   // the rooms in ids can take. Rooms that already overlap keep that overlap.
   const outlineOfRoom = (r) => (Array.isArray(r.polyPts) && r.polyPts.length >= 3 ? r.polyPts : getOutlinePoints(r));
-  // (Off while ROOMS_STOP_ROOMS is false: the move is returned unchanged.)
+  // The floor's boundary stops a move too: rooms don't go any further
+  // outside it than they already are.
   const limitMove = (ids, dCol, dRow) => {
-    if (!ROOMS_STOP_ROOMS) return [dCol, dRow];
     const idSet = new Set(ids);
-    const moving = roomsRef.current.filter((r) => idSet.has(r.id)).map((r) => ({ floorId: r.floorId, pts: outlineOfRoom(r) })).filter((m) => m.pts?.length >= 3);
+    const moving = roomsRef.current.filter((r) => idSet.has(r.id)).map((r) => ({ floorId: r.floorId, guide: !!r.guide, pts: outlineOfRoom(r) })).filter((m) => m.pts?.length >= 3);
     if (!moving.length) return [dCol, dRow];
     const box = (pts, dc = 0, dr = 0) => {
       const cs = pts.map((p) => p.col + dc), rs = pts.map((p) => p.row + dr);
@@ -1844,8 +1844,8 @@ export default function Takeoff() {
     for (const m of moving) {
       const a = box(m.pts), b = box(m.pts, dCol, dRow);
       const L = Math.min(a[0], b[0]), T = Math.min(a[1], b[1]), R = Math.max(a[2], b[2]), B = Math.max(a[3], b[3]);
-      m.others = roomsRef.current
-        .filter((r) => !idSet.has(r.id) && r.floorId === m.floorId && r.visible !== false)
+      m.others = !ROOMS_STOP_ROOMS || m.guide ? [] : roomsRef.current
+        .filter((r) => !idSet.has(r.id) && r.floorId === m.floorId && r.visible !== false && !r.guide)
         .map(outlineOfRoom)
         .filter((q) => {
           if (!q?.length || q.length < 3) return false;
@@ -1854,9 +1854,13 @@ export default function Takeoff() {
         });
     }
     const covered = (dc, dr) => moving.reduce((sum, m) => {
-      if (!m.others.length) return sum;
       const pts = m.pts.map((p) => ({ col: p.col + dc, row: p.row + dr }));
-      try { return sum + polygonArea(pts) - subtractAll([pts], m.others).reduce((a, q) => a + polygonArea(q), 0); } catch { return sum; }
+      let bad = 0;
+      if (m.others.length) {
+        try { bad += polygonArea(pts) - subtractAll([pts], m.others).reduce((a, q) => a + polygonArea(q), 0); } catch { /* skip */ }
+      }
+      if (floorBoundaries[m.floorId]?.length) bad += outsideBoundary(pts, m.floorId);
+      return sum + bad;
     }, 0);
     const allow = covered(0, 0) + 0.05;
     if (covered(dCol, dRow) <= allow) return [dCol, dRow];
@@ -2292,8 +2296,10 @@ export default function Takeoff() {
   // more of the other rooms on its floor than it did (a room drawn inside
   // another keeps the overlap it started with).
   const roomsLimit = (room, shapeAt) => {
+    // (Inner boundaries, Auto Scan's guides, overlap rooms freely.)
+    if (room.guide) return 1;
     const others = roomsRef.current
-      .filter((r) => r.id !== room.id && r.floorId === room.floorId && r.visible !== false)
+      .filter((r) => r.id !== room.id && r.floorId === room.floorId && r.visible !== false && !r.guide)
       .map((r) => (Array.isArray(r.polyPts) && r.polyPts.length >= 3 ? r.polyPts : getOutlinePoints(r)))
       .filter((q) => q?.length >= 3);
     if (!others.length) return 1;
